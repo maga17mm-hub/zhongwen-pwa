@@ -1,0 +1,250 @@
+import { speakChinese } from '../audio.js';
+import { addWordToNotebook, getDueSrsWords, saveState, addXp } from '../storage.js';
+
+export function renderNotebookView(root, ctx) {
+  const { state, showToast, refreshChrome, setTab, setActiveQuizMode } = ctx;
+  let subTab = 'words'; // 'words' | 'notes'
+  let searchQuery = '';
+
+  function render() {
+    const dueCount = getDueSrsWords(state).length;
+    const filteredWords = state.notebookWords.filter((w) => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.trim().toLowerCase();
+      return (
+        w.char.toLowerCase().includes(q) ||
+        w.py.toLowerCase().includes(q) ||
+        w.ru.toLowerCase().includes(q) ||
+        (w.mnemonic || '').toLowerCase().includes(q)
+      );
+    });
+
+    root.innerHTML = `
+      <section class="card hero-card stack-sm">
+        <div class="row-between">
+          <h1 class="section-title">Тетрадь и личный словарь</h1>
+          <span class="tag tag-primary">${state.notebookWords.length} слов</span>
+        </div>
+        <p class="muted">Записывайте свои ассоциации, новые слова и конспекты правил — всё сохраняется на устройстве.</p>
+        <div class="grid-2">
+          <button type="button" class="btn btn-primary btn-sm" id="nb-start-srs">
+            🧠 Повторить SRS (${dueCount})
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="nb-export-json">
+            ⬇ Экспорт JSON
+          </button>
+        </div>
+      </section>
+
+      <div class="segmented" id="nb-subtabs">
+        <button type="button" class="${subTab === 'words' ? 'active' : ''}" data-sub="words">Слова и карточки (${state.notebookWords.length})</button>
+        <button type="button" class="${subTab === 'notes' ? 'active' : ''}" data-sub="notes">Конспекты (${state.freeNotes.length})</button>
+      </div>
+
+      <div id="nb-body" class="stack"></div>
+    `;
+
+    root.querySelector('#nb-start-srs').addEventListener('click', () => {
+      setActiveQuizMode('srs');
+      setTab('quiz');
+    });
+
+    root.querySelector('#nb-export-json').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify({ notebookWords: state.notebookWords, freeNotes: state.freeNotes }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `zhongwen-notebook-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Тетрадь экспортирована в JSON');
+    });
+
+    root.querySelectorAll('#nb-subtabs button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        subTab = btn.dataset.sub;
+        render();
+      });
+    });
+
+    const body = root.querySelector('#nb-body');
+    if (subTab === 'words') {
+      renderWordsTab(body, filteredWords);
+    } else {
+      renderNotesTab(body);
+    }
+  }
+
+  function renderWordsTab(body, words) {
+    body.innerHTML = `
+      <form class="card stack-sm" id="nb-add-word-form">
+        <strong>+ Записать новое слово</strong>
+        <div class="grid-2">
+          <input class="input" name="char" placeholder="Иероглиф (напр. 水)" required>
+          <input class="input" name="py" placeholder="Пиньинь (напр. shuǐ)" required>
+        </div>
+        <input class="input" name="ru" placeholder="Перевод (напр. вода)" required>
+        <input class="input" name="mnemonic" placeholder="Своя подсказка / ассоциация (необязательно)">
+        <button type="submit" class="btn btn-primary btn-sm">Сохранить в словарь</button>
+      </form>
+
+      <input class="input" id="nb-search" placeholder="Поиск по иероглифу, пиньиню или переводу..." value="${searchQuery}">
+
+      <div class="stack-sm" id="nb-word-list">
+        ${words.length === 0 ? '<div class="card-soft muted">Совпадений не найдено.</div>' : words.map((w) => `
+          <article class="card stack-sm" style="padding:12px">
+            <div class="row-between">
+              <div class="row">
+                <span class="hanzi-md">${w.char}</span>
+                <div class="stack-sm" style="gap:1px">
+                  <strong>${w.py}</strong>
+                  <span class="small">${w.ru}</span>
+                </div>
+              </div>
+              <div class="row">
+                <button type="button" class="btn btn-outline btn-sm" data-say-w="${w.id}">🔊</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-del-w="${w.id}" title="Удалить">🗑</button>
+              </div>
+            </div>
+            <div class="small muted">Повторений: ${w.reps || 0} · Интервал: ${w.interval || 0} дн.</div>
+            <input class="input small" data-edit-mnemonic="${w.id}" value="${(w.mnemonic || '').replace(/"/g, '&quot;')}" placeholder="Добавить свою заметку или мнемонику...">
+          </article>
+        `).join('')}
+      </div>
+    `;
+
+    body.querySelector('#nb-add-word-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = addWordToNotebook(state, {
+        char: String(fd.get('char')).trim(),
+        py: String(fd.get('py')).trim(),
+        ru: String(fd.get('ru')).trim(),
+        mnemonic: String(fd.get('mnemonic')).trim()
+      });
+      addXp(state, 5, 'notebook', 5);
+      refreshChrome();
+      showToast(res.added ? 'Слово записано в тетрадь (+5 XP)' : 'Слово обновлено');
+      render();
+    });
+
+    const searchInput = body.querySelector('#nb-search');
+    searchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      const listEl = body.querySelector('#nb-word-list');
+      const filtered = state.notebookWords.filter((w) => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          w.char.toLowerCase().includes(q) ||
+          w.py.toLowerCase().includes(q) ||
+          w.ru.toLowerCase().includes(q) ||
+          (w.mnemonic || '').toLowerCase().includes(q)
+        );
+      });
+      // Перерисовываем только список, чтобы не терять фокус
+      listEl.innerHTML = filtered.length === 0 ? '<div class="card-soft muted">Совпадений не найдено.</div>' : filtered.map((w) => `
+        <article class="card stack-sm" style="padding:12px">
+          <div class="row-between">
+            <div class="row">
+              <span class="hanzi-md">${w.char}</span>
+              <div class="stack-sm" style="gap:1px">
+                <strong>${w.py}</strong>
+                <span class="small">${w.ru}</span>
+              </div>
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-outline btn-sm" data-say-w="${w.id}">🔊</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-del-w="${w.id}" title="Удалить">🗑</button>
+            </div>
+          </div>
+          <div class="small muted">Повторений: ${w.reps || 0} · Интервал: ${w.interval || 0} дн.</div>
+          <input class="input small" data-edit-mnemonic="${w.id}" value="${(w.mnemonic || '').replace(/"/g, '&quot;')}" placeholder="Добавить свою заметку или мнемонику...">
+        </article>
+      `).join('');
+      bindWordListEvents(listEl);
+    });
+
+    bindWordListEvents(body.querySelector('#nb-word-list'));
+  }
+
+  function bindWordListEvents(listEl) {
+    listEl.querySelectorAll('[data-say-w]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const w = state.notebookWords.find((x) => x.id === btn.dataset.sayW);
+        if (w) speakChinese(w.char, { speed: state.speed, toneHint: w.tone });
+      });
+    });
+
+    listEl.querySelectorAll('[data-del-w]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.notebookWords = state.notebookWords.filter((x) => x.id !== btn.dataset.delW);
+        saveState(state);
+        refreshChrome();
+        showToast('Слово удалено');
+        render();
+      });
+    });
+
+    listEl.querySelectorAll('[data-edit-mnemonic]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const w = state.notebookWords.find((x) => x.id === inp.dataset.editMnemonic);
+        if (w) {
+          w.mnemonic = inp.value;
+          saveState(state);
+          showToast('Заметка к слову сохранена');
+        }
+      });
+    });
+  }
+
+  function renderNotesTab(body) {
+    body.innerHTML = `
+      <form class="card stack-sm" id="nb-add-note-form">
+        <strong>+ Новый конспект / правило</strong>
+        <input class="input" name="title" placeholder="Тема (напр. Разница 不 и 没)" required>
+        <textarea class="textarea" name="body" placeholder="Ваши записи, примеры или подсказки..." required></textarea>
+        <button type="submit" class="btn btn-primary btn-sm">Сохранить заметку</button>
+      </form>
+
+      <div class="stack-sm">
+        ${state.freeNotes.map((n) => `
+          <article class="card stack-sm">
+            <div class="row-between">
+              <strong>${n.title}</strong>
+              <button type="button" class="btn btn-ghost btn-sm" data-del-note="${n.id}" title="Удалить заметку">🗑</button>
+            </div>
+            <p class="small" style="white-space:pre-line">${n.body}</p>
+          </article>
+        `).join('')}
+      </div>
+    `;
+
+    body.querySelector('#nb-add-note-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      state.freeNotes.unshift({
+        id: `note-${Date.now()}`,
+        title: String(fd.get('title')).trim(),
+        body: String(fd.get('body')).trim(),
+        updatedAt: Date.now()
+      });
+      addXp(state, 5, 'notebook', 5);
+      saveState(state);
+      refreshChrome();
+      showToast('Конспект сохранён (+5 XP)');
+      render();
+    });
+
+    body.querySelectorAll('[data-del-note]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.freeNotes = state.freeNotes.filter((n) => n.id !== btn.dataset.delNote);
+        saveState(state);
+        showToast('Конспект удалён');
+        render();
+      });
+    });
+  }
+
+  render();
+}
