@@ -15,6 +15,7 @@ import {
   HSK1_DIALOGUES
 } from '../data/curriculum.js';
 import { speakChinese, playSyllable } from '../audio.js';
+import { icon } from '../icons.js';
 import { addWordToNotebook, completeLesson, addXp, saveState } from '../storage.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
@@ -44,18 +45,19 @@ function renderLessonMap(root, state, setActiveLesson) {
   root.innerHTML = `
     <section class="card hero-card stack">
       <div class="row-between">
-        <span class="tag tag-primary">Старт с абсолютного нуля</span>
-        <span class="small muted">${doneCount}/${LESSONS.length} уроков</span>
+        <span class="eyebrow">Уровень 0 → HSK 1</span>
+        <span class="small muted">${doneCount} из ${LESSONS.length}</span>
       </div>
-      <h1 class="section-title">Дорожная карта: от звуков к HSK 1</h1>
+      <h1 class="section-title">Китайский с нуля</h1>
       <p class="muted">
-        В китайском нет алфавита — мы начинаем со звукового кода <strong>Пиньинь</strong>, 4 тонов по шкале Чжао, матрицы 20 пар тонов, базовых черт и только потом переходим к словам и диалогам.
+        Последовательный курс: звуковой код пиньинь, тоны по шкале Чжао, прописи и первые диалоги.
       </p>
       <div class="progress-track">
         <div class="progress-fill" style="width:${pct}%"></div>
       </div>
       <button type="button" class="btn btn-primary btn-block" id="btn-continue-lesson">
-        ${doneCount === 0 ? '▶ Начать Урок 1: Пиньинь и звуки' : `▶ Продолжить: Урок ${nextLesson.step}`}
+        ${icon('play', 15)}
+        ${doneCount === 0 ? 'Начать Урок 1' : `Продолжить: Урок ${nextLesson.step}`}
       </button>
     </section>
 
@@ -67,17 +69,16 @@ function renderLessonMap(root, state, setActiveLesson) {
           <article class="lesson-card ${isDone ? 'done' : isCurrent ? 'current' : ''}">
             <div class="row-between">
               <div class="row" style="min-width:0">
-                <span class="lesson-num">${isDone ? '✓' : l.step}</span>
+                <span class="lesson-num">${isDone ? icon('check', 15) : `0${l.step}`}</span>
                 <div class="stack-sm" style="gap:2px; min-width:0">
-                  <span class="small muted">${l.level} · ${l.duration}</span>
+                  <span class="eyebrow">${l.level} · ${l.duration}</span>
                   <strong>${l.title}</strong>
                 </div>
               </div>
-              <span class="tag ${isDone ? 'tag-jade' : 'tag-amber'}">+${l.xp} XP</span>
             </div>
-            <p class="muted">${l.subtitle}</p>
+            <p class="small muted">${l.subtitle}</p>
             <button type="button" class="btn ${isCurrent ? 'btn-primary' : 'btn-outline'} btn-sm" data-open-lesson="${l.id}">
-              ${isDone ? 'Повторить урок' : 'Открыть урок'}
+              ${isDone ? 'Повторить' : 'Открыть урок'} ${icon('arrowRight', 14)}
             </button>
           </article>
         `;
@@ -100,7 +101,7 @@ export function formatLessonNoteBody(theory) {
   const secText = theory.sections
     .map((s) => `${s.heading}\n${s.text}${s.bullets ? '\n• ' + s.bullets.join('\n• ') : ''}`)
     .join('\n\n');
-  const cheatText = `📌 Главное:\n• ${theory.cheatSheet.join('\n• ')}`;
+  const cheatText = `Главное из урока:\n• ${theory.cheatSheet.join('\n• ')}`;
   return `${theory.intro}\n\nФормула: ${theory.formula}\n\n${secText}\n\n${cheatText}`;
 }
 
@@ -110,8 +111,8 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
 
   root.innerHTML = `
     <div class="row-between">
-      <button type="button" class="btn btn-outline btn-sm" id="btn-back-to-map">← К урокам</button>
-      <span class="tag tag-primary">${lesson.level}</span>
+      <button type="button" class="btn btn-outline btn-sm" id="btn-back-to-map">${icon('back', 14)} К урокам</button>
+      <span class="tag">${lesson.level}</span>
     </div>
     <div class="card stack-sm">
       <h2 class="section-title">${lesson.step}. ${lesson.title}</h2>
@@ -121,7 +122,7 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
     ${theory ? `
       <section class="card theory-card stack" id="lesson-theory-card">
         <div class="row-between">
-          <strong style="color:var(--indigo)">📖 Теория и конспект урока</strong>
+          <strong class="row">${icon('book', 16)} Теория и конспект урока</strong>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-theory">Свернуть</button>
         </div>
         <div id="lesson-theory-content" class="stack">
@@ -136,12 +137,12 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
             </div>
           `).join('')}
           <div class="theory-cheatsheet stack-sm">
-            <strong class="small" style="color:var(--primary-dark)">📌 Конспект — главное из урока:</strong>
+            <strong class="small">Конспект — главное из урока:</strong>
             <ul class="theory-list">${theory.cheatSheet.map((c) => `<li>${c}</li>`).join('')}</ul>
           </div>
           <div class="grid-2">
-            <button type="button" class="btn btn-outline btn-sm" id="btn-save-lesson-note">📓 Конспект в тетрадь</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-scroll-practice">🎧 К практике ↓</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-save-lesson-note">${icon('bookmark', 14)} Конспект в тетрадь</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-scroll-practice">${icon('arrowDown', 14)} К практике</button>
           </div>
         </div>
       </section>
@@ -150,7 +151,7 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
     <div id="lesson-body" class="stack"></div>
     <div class="card stack-sm">
       <button type="button" class="btn btn-jade btn-block" id="btn-complete-lesson">
-        ✓ Завершить урок и забрать +${lesson.xp} XP
+        ${icon('check', 16)} Завершить урок (+${lesson.xp} XP)
       </button>
     </div>
   `;
@@ -281,10 +282,10 @@ function renderLesson1(body, state, showToast) {
           <p class="small muted"><em>Упражнение:</em> ${trap.drill}</p>
           <div class="grid-2">
             <button type="button" class="btn btn-outline btn-sm" data-trap-play="${trap.pairA.py}" data-tone="${trap.pairA.tone}">
-              🔊 ${trap.pairA.py} · ${trap.pairA.hanzi}
+              ${icon('volume', 14)} ${trap.pairA.py} · ${trap.pairA.hanzi}
             </button>
             <button type="button" class="btn btn-outline btn-sm" data-trap-play="${trap.pairB.py}" data-tone="${trap.pairB.tone}">
-              🔊 ${trap.pairB.py} · ${trap.pairB.hanzi}
+              ${icon('volume', 14)} ${trap.pairB.py} · ${trap.pairB.hanzi}
             </button>
           </div>
         </div>
@@ -331,8 +332,8 @@ function renderLesson1(body, state, showToast) {
       </div>
       <p class="small">${selectedItem.guide}</p>
       <div class="grid-2">
-        <button type="button" class="btn btn-primary btn-sm" id="l1-say-call">🔊 Звук «${selectedItem.py}» (${selectedItem.callLabel})</button>
-        <button type="button" class="btn btn-outline btn-sm" id="l1-say-detail">🔊 Пример: ${selectedItem.sample}</button>
+        <button type="button" class="btn btn-primary btn-sm" id="l1-say-call">${icon('volume', 14)} Звук «${selectedItem.py}» (${selectedItem.callLabel})</button>
+        <button type="button" class="btn btn-outline btn-sm" id="l1-say-detail">${icon('volume', 14)} Пример: ${selectedItem.sample}</button>
       </div>
     `;
     detailBox.querySelector('#l1-say-call').addEventListener('click', () => {
@@ -473,7 +474,7 @@ function renderLesson3(body, state, showToast) {
               <span class="hanzi-md">${r.example}</span>
               <span class="small muted"> пишется <b>${r.written}</b> → звучит <b style="color:var(--primary)">${r.spoken}</b></span>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" data-sandhi-say="${r.example}">🔊</button>
+            <button type="button" class="btn btn-outline btn-sm" data-sandhi-say="${r.example}" aria-label="Произнести">${icon('volume', 14)}</button>
           </div>
           <p class="small muted">${r.explain}</p>
         </div>
@@ -495,8 +496,8 @@ function renderLesson3(body, state, showToast) {
       </div>
       <p class="small muted">${selectedPair.note}</p>
       <div class="grid-2">
-        <button type="button" class="btn btn-primary btn-sm" id="l3-play-pair">🔊 Произнести слово</button>
-        <button type="button" class="btn btn-outline btn-sm" id="l3-save-pair">📓 В тетрадь</button>
+        <button type="button" class="btn btn-primary btn-sm" id="l3-play-pair">${icon('volume', 14)} Произнести</button>
+        <button type="button" class="btn btn-outline btn-sm" id="l3-save-pair">${icon('bookmark', 14)} В тетрадь</button>
       </div>
     `;
 
@@ -638,7 +639,7 @@ function renderLesson5(body, state, showToast, refreshChrome) {
               <span class="hanzi-md">${g.example}</span>
               <div class="small"><b>${g.py}</b> — ${g.ru}</div>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" data-say-ex="${g.example}">🔊</button>
+            <button type="button" class="btn btn-outline btn-sm" data-say-ex="${g.example}" aria-label="Произнести пример">${icon('volume', 14)}</button>
           </div>
           <p class="small muted">${g.note}</p>
         </div>
@@ -667,9 +668,9 @@ function renderLesson5(body, state, showToast, refreshChrome) {
               </div>
             </div>
             <div class="row">
-              ${crutchMode !== 'all' && !revealed ? `<button type="button" class="btn btn-ghost btn-sm" data-reveal="${w.id}">👁</button>` : ''}
-              <button type="button" class="btn btn-outline btn-sm" data-say-word="${w.id}">🔊</button>
-              <button type="button" class="btn btn-outline btn-sm" data-save-word="${w.id}" title="Добавить в тетрадь">📓</button>
+              ${crutchMode !== 'all' && !revealed ? `<button type="button" class="btn btn-ghost btn-sm" data-reveal="${w.id}" aria-label="Показать подсказку">${icon('eye', 15)}</button>` : ''}
+              <button type="button" class="btn btn-outline btn-sm" data-say-word="${w.id}" aria-label="Произнести слово">${icon('volume', 14)}</button>
+              <button type="button" class="btn btn-outline btn-sm" data-save-word="${w.id}" title="Добавить в тетрадь" aria-label="Добавить в тетрадь">${icon('bookmark', 14)}</button>
             </div>
           </div>
           ${w.breakdown ? `<div class="small muted">Разбор: ${w.breakdown}</div>` : ''}
@@ -746,8 +747,8 @@ function renderLesson6(body, state, showToast, refreshChrome) {
               <span class="muted">— ${selectedToken.ru}</span>
             </div>
             <div class="row">
-              <button type="button" class="btn btn-outline btn-sm" id="l6-say-token">🔊</button>
-              <button type="button" class="btn btn-primary btn-sm" id="l6-save-token">+ В тетрадь</button>
+              <button type="button" class="btn btn-outline btn-sm" id="l6-say-token" aria-label="Произнести">${icon('volume', 14)}</button>
+              <button type="button" class="btn btn-primary btn-sm" id="l6-save-token">${icon('bookmark', 14)} В тетрадь</button>
             </div>
           </div>
         </div>
@@ -764,7 +765,7 @@ function renderLesson6(body, state, showToast, refreshChrome) {
               <div class="dialogue-line">
                 <div class="row-between">
                   <span class="dialogue-speaker">${line.speaker}</span>
-                  <button type="button" class="btn btn-ghost btn-sm" data-say-line="${dlg.id}:${lIdx}">🔊 Реплика</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-say-line="${dlg.id}:${lIdx}">${icon('volume', 14)} Реплика</button>
                 </div>
                 <div class="row wrap" style="gap:4px">
                   ${line.tokens.map((tok, tIdx) => `

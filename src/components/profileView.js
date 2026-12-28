@@ -1,6 +1,7 @@
 import { LESSONS } from '../data/curriculum.js';
 import { getAudioStatus, speakChinese } from '../audio.js';
 import { resetState } from '../storage.js';
+import { icon } from '../icons.js';
 
 export function renderProfileView(root, ctx) {
   const { state, showToast, refreshChrome, setState, deferredInstallPrompt, triggerInstall } = ctx;
@@ -25,10 +26,14 @@ export function renderProfileView(root, ctx) {
           <h1 class="section-title">Ваш прогресс</h1>
           <span class="tag tag-primary">Уровень 0 → HSK 1</span>
         </div>
-        <div class="grid-3">
+        <div class="grid-2">
           <div class="card-soft" style="text-align:center">
             <strong style="font-size:20px">${state.xp}</strong>
             <div class="small muted">Опыт XP</div>
+          </div>
+          <div class="card-soft" style="text-align:center">
+            <strong style="font-size:20px">${state.streak || 1}</strong>
+            <div class="small muted">Дней подряд</div>
           </div>
           <div class="card-soft" style="text-align:center">
             <strong style="font-size:20px">${state.completedLessons.length}/${LESSONS.length}</strong>
@@ -66,13 +71,13 @@ export function renderProfileView(root, ctx) {
           Все звуки пиньиня, тоны и слова HSK 1 озвучены реальными голосами носителей китайского языка (наборы audio-cmn CC-BY-SA и Public Domain).
           ${audioStatus.hasZhVoice ? ` Для произвольных новых слов также доступен системный голос: ${audioStatus.voiceName}.` : ''}
         </p>
-        <button type="button" class="btn btn-outline btn-sm" id="prof-test-audio">🔊 Проверить живой голос («你好»)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="prof-test-audio">${icon('volume', 15)} Проверить живой голос («你好»)</button>
       </section>
 
       <section class="card stack-sm">
         <strong>Установить на экран «Домой» (как приложение)</strong>
         ${deferredInstallPrompt ? `
-          <button type="button" class="btn btn-primary btn-block" id="prof-install-btn">📲 Установить приложение</button>
+          <button type="button" class="btn btn-primary btn-block" id="prof-install-btn">${icon('smartphone', 16)} Установить приложение</button>
         ` : ''}
         <div class="card-soft stack-sm small">
           <div><strong>iPhone (Safari):</strong> нажмите кнопку <em>«Поделиться»</em> (квадрат со стрелкой вверх) → <em>«На экран „Домой“»</em>.</div>

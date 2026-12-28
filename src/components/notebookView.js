@@ -1,4 +1,5 @@
 import { speakChinese } from '../audio.js';
+import { icon } from '../icons.js';
 import { LESSONS, LESSON_THEORY } from '../data/curriculum.js';
 import { formatLessonNoteBody } from './lessonView.js';
 import { addWordToNotebook, getDueSrsWords, saveState, addXp } from '../storage.js';
@@ -30,10 +31,10 @@ export function renderNotebookView(root, ctx) {
         <p class="muted">Записывайте свои ассоциации, новые слова и конспекты правил — всё сохраняется на устройстве.</p>
         <div class="grid-2">
           <button type="button" class="btn btn-primary btn-sm" id="nb-start-srs">
-            🧠 Повторить SRS (${dueCount})
+            ${icon('target', 15)} Повторить SRS (${dueCount})
           </button>
           <button type="button" class="btn btn-outline btn-sm" id="nb-export-json">
-            ⬇ Экспорт JSON
+            ${icon('download', 15)} Экспорт JSON
           </button>
         </div>
       </section>
@@ -104,8 +105,8 @@ export function renderNotebookView(root, ctx) {
                 </div>
               </div>
               <div class="row">
-                <button type="button" class="btn btn-outline btn-sm" data-say-w="${w.id}">🔊</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-del-w="${w.id}" title="Удалить">🗑</button>
+                <button type="button" class="btn btn-outline btn-sm" data-say-w="${w.id}" aria-label="Произнести">${icon('volume', 14)}</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-del-w="${w.id}" title="Удалить" aria-label="Удалить">${icon('trash', 15)}</button>
               </div>
             </div>
             <div class="small muted">Повторений: ${w.reps || 0} · Интервал: ${w.interval || 0} дн.</div>
@@ -156,8 +157,8 @@ export function renderNotebookView(root, ctx) {
               </div>
             </div>
             <div class="row">
-              <button type="button" class="btn btn-outline btn-sm" data-say-w="${w.id}">🔊</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-del-w="${w.id}" title="Удалить">🗑</button>
+              <button type="button" class="btn btn-outline btn-sm" data-say-w="${w.id}" aria-label="Произнести">${icon('volume', 14)}</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-del-w="${w.id}" title="Удалить" aria-label="Удалить">${icon('trash', 15)}</button>
             </div>
           </div>
           <div class="small muted">Повторений: ${w.reps || 0} · Интервал: ${w.interval || 0} дн.</div>
@@ -204,7 +205,7 @@ export function renderNotebookView(root, ctx) {
     body.innerHTML = `
       <div class="card stack-sm">
         <div class="row-between">
-          <strong>📚 Конспекты уроков (1–6)</strong>
+          <strong class="row">${icon('book', 16)} Конспекты уроков (1–6)</strong>
           <button type="button" class="btn btn-outline btn-sm" id="nb-add-all-notes">+ Все уроки</button>
         </div>
         <p class="small muted">Нажмите на урок, чтобы сохранить его теорию и шпаргалку в свою тетрадь:</p>
@@ -213,7 +214,7 @@ export function renderNotebookView(root, ctx) {
             const saved = state.freeNotes.some((n) => n.id === `theory-${l.id}`);
             return `
               <button type="button" class="chip ${saved ? 'active' : ''}" data-add-lesson-note="${l.id}">
-                ${saved ? '✓ ' : '+ '}Урок ${l.step}
+                ${saved ? icon('check', 13) : icon('plus', 13)} Урок ${l.step}
               </button>
             `;
           }).join('')}
@@ -232,7 +233,7 @@ export function renderNotebookView(root, ctx) {
           <article class="card stack-sm">
             <div class="row-between">
               <strong>${n.title}</strong>
-              <button type="button" class="btn btn-ghost btn-sm" data-del-note="${n.id}" title="Удалить заметку">🗑</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-del-note="${n.id}" title="Удалить заметку" aria-label="Удалить заметку">${icon('trash', 15)}</button>
             </div>
             <p class="small" style="white-space:pre-line">${n.body}</p>
           </article>

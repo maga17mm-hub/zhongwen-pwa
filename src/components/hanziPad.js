@@ -1,5 +1,6 @@
 import { HANZI_PRACTICE_LIST } from '../data/curriculum.js';
 import { speakChinese } from '../audio.js';
+import { icon } from '../icons.js';
 
 let hanziWriterLoadPromise = null;
 
@@ -52,14 +53,14 @@ export function createHanziPad(container, { speed = 1.0, onCharacterPracticed } 
       </div>
 
       <div class="grid-2">
-        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-speak">🔊 Озвучить</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-animate">▶ Порядок черт</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-ghost">👁 Скрыть образец</button>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-clear">🧹 Очистить</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-speak">${icon('volume', 15)} Озвучить</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-animate">${icon('play', 15)} Порядок черт</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-ghost">${icon('eye', 15)} Скрыть образец</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-hanzi-clear">${icon('eraser', 15)} Очистить</button>
       </div>
 
       <button type="button" class="btn btn-jade btn-block" id="btn-hanzi-done">
-        ✓ Я прописал(а) иероглиф (+5 XP)
+        ${icon('check', 16)} Я прописал(а) иероглиф (+5 XP)
       </button>
     </div>
   `;
@@ -171,7 +172,7 @@ export function createHanziPad(container, { speed = 1.0, onCharacterPracticed } 
   ghostBtn.addEventListener('click', () => {
     showGhost = !showGhost;
     ghostEl.style.opacity = showGhost ? '1' : '0';
-    ghostBtn.textContent = showGhost ? '👁 Скрыть образец' : '👁 Показать образец';
+    ghostBtn.innerHTML = showGhost ? `${icon('eye', 15)} Скрыть образец` : `${icon('eyeOff', 15)} Показать образец`;
   });
 
   container.querySelector('#btn-hanzi-animate').addEventListener('click', async () => {

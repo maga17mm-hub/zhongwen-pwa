@@ -32,16 +32,18 @@ function showToast(message) {
 }
 
 function refreshChrome() {
-  streakEl.textContent = String(state.streak || 1);
-  xpEl.textContent = String(state.xp || 0);
-  speedBadge.textContent = state.speed < 0.9 ? '0.7×' : '1.0×';
+  if (streakEl) streakEl.textContent = String(state.streak || 1);
+  if (xpEl) xpEl.textContent = String(state.xp || 0);
+  if (speedBadge) speedBadge.textContent = state.speed < 0.9 ? '0.7×' : '1.0×';
 
   const due = getDueSrsWords(state).length;
-  if (due > 0) {
-    dueBadge.textContent = String(due);
-    dueBadge.classList.remove('hidden');
-  } else {
-    dueBadge.classList.add('hidden');
+  if (dueBadge) {
+    if (due > 0) {
+      dueBadge.textContent = String(due);
+      dueBadge.classList.remove('hidden');
+    } else {
+      dueBadge.classList.add('hidden');
+    }
   }
 }
 

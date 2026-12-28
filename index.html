@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#C93B2B">
+  <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="汉路 Китайский">
@@ -19,34 +19,26 @@
     <header class="top-bar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">汉</span>
-        <div class="brand-text">
-          <strong class="brand-title">汉路 · Китайский с нуля</strong>
-          <span class="brand-sub" id="header-level-label">Уровень 0 → HSK 1</span>
-        </div>
+        <strong class="brand-title">汉路</strong>
       </div>
       <div class="top-stats">
         <button type="button" class="stat-pill" id="btn-speed-toggle" title="Скорость озвучки" aria-label="Переключить скорость озвучки">
+          <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
           <span id="speed-badge">1.0×</span>
         </button>
-        <div class="stat-pill streak-pill" title="Дни подряд">
-          <span>🔥</span>
-          <span id="stat-streak">1</span>
-        </div>
-        <div class="stat-pill xp-pill" title="Очки опыта">
-          <span>⚡</span>
-          <span id="stat-xp">0</span>
-        </div>
       </div>
     </header>
 
     <div id="install-banner" class="install-banner hidden" role="region" aria-label="Установка на экран Домой">
       <div class="install-banner-text">
         <strong>Добавить на экран «Домой»</strong>
-        <span>Учитесь офлайн как в обычном приложении</span>
+        <span>Открывайте как отдельное приложение офлайн</span>
       </div>
       <div class="install-banner-actions">
         <button type="button" class="btn btn-primary btn-sm" id="btn-install-pwa">Установить</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-dismiss-install" aria-label="Скрыть подсказку">✕</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-dismiss-install" aria-label="Скрыть подсказку">
+          <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
     </div>
 
@@ -56,20 +48,28 @@
 
     <nav class="bottom-nav" aria-label="Основная навигация">
       <button type="button" class="nav-item active" data-tab="path" id="nav-path">
-        <span class="nav-icon" aria-hidden="true">🧭</span>
+        <span class="nav-icon" aria-hidden="true">
+          <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        </span>
         <span class="nav-label">Путь</span>
       </button>
       <button type="button" class="nav-item" data-tab="quiz" id="nav-quiz">
-        <span class="nav-icon" aria-hidden="true">🎯</span>
+        <span class="nav-icon" aria-hidden="true">
+          <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+        </span>
         <span class="nav-label">Викторины</span>
       </button>
       <button type="button" class="nav-item" data-tab="notebook" id="nav-notebook">
-        <span class="nav-icon" aria-hidden="true">📓</span>
+        <span class="nav-icon" aria-hidden="true">
+          <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A2.5 2.5 0 0 1 4.5 2H11a2 2 0 0 1 2 2v16a1.5 1.5 0 0 0-1.5-1.5H4.5A2.5 2.5 0 0 1 2 16V4.5z"/><path d="M22 4.5A2.5 2.5 0 0 0 19.5 2H13a2 2 0 0 0-2 2v16a1.5 1.5 0 0 1 1.5-1.5h7A2.5 2.5 0 0 0 22 16V4.5z"/></svg>
+        </span>
         <span class="nav-label">Тетрадь</span>
         <span class="nav-badge hidden" id="srs-due-badge">0</span>
       </button>
       <button type="button" class="nav-item" data-tab="profile" id="nav-profile">
-        <span class="nav-icon" aria-hidden="true">📊</span>
+        <span class="nav-icon" aria-hidden="true">
+          <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="6"/><line x1="18" y1="20" x2="18" y2="10"/></svg>
+        </span>
         <span class="nav-label">Прогресс</span>
       </button>
     </nav>

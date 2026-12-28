@@ -6,6 +6,7 @@ import {
   SENTENCE_BUILDERS
 } from '../data/curriculum.js';
 import { speakChinese } from '../audio.js';
+import { icon } from '../icons.js';
 import { addXp, saveState, getDueSrsWords, reviewSrsWord } from '../storage.js';
 
 function shuffle(arr) {
@@ -27,8 +28,8 @@ export function renderQuizView(root, ctx) {
 
   const backHeader = `
     <div class="row-between">
-      <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-back">← Все викторины</button>
-      <span class="tag tag-amber">Точность: ${state.quizStats.answered ? Math.round((state.quizStats.correct / state.quizStats.answered) * 100) : 100}%</span>
+      <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-back">${icon('back', 14)} Все викторины</button>
+      <span class="tag">Точность: ${state.quizStats.answered ? Math.round((state.quizStats.correct / state.quizStats.answered) * 100) : 100}%</span>
     </div>
   `;
 
@@ -142,8 +143,8 @@ function runToneQuiz(stage, state, showToast, refreshChrome) {
         <div class="card-soft stack-sm" style="text-align:center">
           <div class="muted small">Нажмите, чтобы услышать произношение носителя:</div>
           <div class="row" style="justify-content:center">
-            <button type="button" class="btn btn-primary" id="qt-play">🔊 Слушать (${current.hanzi})</button>
-            <button type="button" class="btn btn-outline" id="qt-slow">🐢 Медленно</button>
+            <button type="button" class="btn btn-primary" id="qt-play">${icon('volume', 15)} Слушать (${current.hanzi})</button>
+            <button type="button" class="btn btn-outline" id="qt-slow">${icon('slow', 15)} Медленно</button>
           </div>
         </div>
         <div class="stack-sm">
@@ -213,7 +214,7 @@ function runMinimalPairQuiz(stage, state, showToast, refreshChrome) {
           <span class="tag tag-primary">Против акцента</span>
         </div>
         <p>${ch.prompt}</p>
-        <button type="button" class="btn btn-primary" id="mp-play">🔊 Прослушать целевой слог</button>
+        <button type="button" class="btn btn-primary" id="mp-play">${icon('volume', 15)} Прослушать целевой слог</button>
         <div class="stack-sm">
           ${shuffledOpts.map((opt) => `
             <button type="button" class="quiz-option" data-mp-py="${opt.py}">
@@ -283,8 +284,8 @@ function runTonePairQuiz(stage, state, showToast, refreshChrome) {
           <div class="hanzi-lg">${target.hanzi}</div>
           <div class="muted">${target.meaning}</div>
           <div class="row" style="justify-content:center">
-            <button type="button" class="btn btn-primary btn-sm" id="tp-play">🔊 Слушать слово</button>
-            <button type="button" class="btn btn-outline btn-sm" id="tp-slow">🐢 Медленно</button>
+            <button type="button" class="btn btn-primary btn-sm" id="tp-play">${icon('volume', 15)} Слушать слово</button>
+            <button type="button" class="btn btn-outline btn-sm" id="tp-slow">${icon('slow', 15)} Медленно</button>
           </div>
         </div>
         <div class="stack-sm">
@@ -525,8 +526,8 @@ function runSrsSession(stage, state, showToast, refreshChrome) {
     if (queue.length === 0) {
       stage.innerHTML = `
         <div class="card hero-card stack" style="text-align:center">
-          <div style="font-size:34px">🎉</div>
-          <strong>На сейчас всё повторено!</strong>
+          <div style="color:var(--jade)">${icon('check', 28)}</div>
+          <strong>На сейчас всё повторено</strong>
           <p class="muted">Алгоритм SM-2 напомнит о словах, когда придёт оптимальное время.</p>
           <button type="button" class="btn btn-outline" id="srs-force-all">Повторить все ${state.notebookWords.length} слов сейчас</button>
         </div>
@@ -549,7 +550,7 @@ function runSrsSession(stage, state, showToast, refreshChrome) {
 
         <div class="card-soft stack-sm" style="text-align:center; padding:22px 14px">
           <div class="hanzi-lg">${word.char}</div>
-          <button type="button" class="btn btn-outline btn-sm" id="srs-say" style="align-self:center">🔊 Произнести</button>
+          <button type="button" class="btn btn-outline btn-sm" id="srs-say" style="align-self:center">${icon('volume', 15)} Произнести</button>
           ${revealed ? `
             <div style="margin-top:8px">
               <div style="font-size:18px; font-weight:700">${word.py}</div>

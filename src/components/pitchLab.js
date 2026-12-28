@@ -1,5 +1,6 @@
 import { CHAO_TONES } from '../data/curriculum.js';
 import { getToneContourPoints, playSyllable } from '../audio.js';
+import { icon } from '../icons.js';
 
 // Визуализация шкалы Чжао [1..5] + детектор основного тона голоса (F0 автокорреляция)
 export function createPitchLab(container, { onTonePracticed } = {}) {
@@ -35,8 +36,8 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
       <div id="pitch-tone-info" class="card-soft stack-sm"></div>
 
       <div class="grid-2">
-        <button type="button" class="btn btn-outline" id="btn-play-contour">🔊 Слушать: mā</button>
-        <button type="button" class="btn btn-primary" id="btn-mic-record">🎙️ Записать голос</button>
+        <button type="button" class="btn btn-outline" id="btn-play-contour">${icon('volume', 16)} Слушать: mā</button>
+        <button type="button" class="btn btn-primary" id="btn-mic-record">${icon('mic', 16)} Записать голос</button>
       </div>
       <div id="mic-feedback" class="small muted">Нажмите «Записать голос», произнесите слог «ма» и сравните свою линию с эталоном.</div>
     </div>
@@ -52,7 +53,7 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
   function renderInfo() {
     const t = CHAO_TONES.find((x) => x.tone === selectedTone) || CHAO_TONES[0];
     const ex = toneSyllableMap[selectedTone] || toneSyllableMap[1];
-    playBtn.textContent = `🔊 Голос: ${ex.label.split(' ')[0]}`;
+    playBtn.innerHTML = `${icon('volume', 16)} Голос: ${ex.label.split(' ')[0]}`;
     infoBox.innerHTML = `
       <div class="row-between">
         <strong style="color:${t.color}">${t.name} · шкала [${t.chao}]</strong>
@@ -216,7 +217,7 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
 
   function stopMic() {
     isRecording = false;
-    micBtn.textContent = '🎙️ Записать голос';
+    micBtn.innerHTML = `${icon('mic', 16)} Записать голос`;
     micBtn.classList.remove('btn-danger');
     micBtn.classList.add('btn-primary');
     if (rafId) cancelAnimationFrame(rafId);
@@ -248,7 +249,7 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
       const captured = [];
       const startedAt = performance.now();
       isRecording = true;
-      micBtn.textContent = '⏹️ Слушаю... (1.8с)';
+      micBtn.innerHTML = `${icon('stop', 16)} Слушаю... (1.8с)`;
       micBtn.classList.remove('btn-primary');
       micBtn.classList.add('btn-danger');
       feedbackEl.textContent = 'Произнесите слог сейчас...';

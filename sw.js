@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zhongwen-pwa-v4';
+const CACHE_NAME = 'zhongwen-pwa-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './icons/icon-512.png',
   './src/app.js',
   './src/audio.js',
+  './src/icons.js',
   './src/storage.js',
   './src/data/curriculum.js',
   './src/components/lessonView.js',
