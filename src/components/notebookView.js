@@ -172,7 +172,7 @@ export function renderNotebookView(root, ctx) {
     listEl.querySelectorAll('[data-say-w]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const w = state.notebookWords.find((x) => x.id === btn.dataset.sayW);
-        if (w) speakChinese(w.char, { speed: state.speed, toneHint: w.tone });
+        if (w) speakChinese(w.char, { speed: state.speed, pinyinHint: w.py });
       });
     });
 

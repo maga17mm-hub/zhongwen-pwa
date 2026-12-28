@@ -13,7 +13,7 @@ import {
   HSK1_GRAMMAR,
   HSK1_DIALOGUES
 } from '../data/curriculum.js';
-import { speakChinese, playToneContour } from '../audio.js';
+import { speakChinese, playSyllable } from '../audio.js';
 import { addWordToNotebook, completeLesson, addXp } from '../storage.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
@@ -149,7 +149,7 @@ function renderLesson1(body, state, showToast) {
         <strong>1. 21 инициаль (声母) по месту артикуляции</strong>
         <span class="tag">汉语拼音方案</span>
       </div>
-      <p class="small muted">Нажмите на группу и на слог, чтобы услышать звук и увидеть положение языка.</p>
+      <p class="small muted">Нажмите на группу и на слог, чтобы услышать реальное произношение носителя и увидеть положение языка.</p>
       <div class="row wrap" id="l1-groups">
         ${PINYIN_INITIAL_GROUPS.map((g) => `
           <button type="button" class="chip ${g.id === selectedGroupId ? 'active' : ''}" data-gid="${g.id}">${g.name.split(' ')[0]}</button>
@@ -186,7 +186,7 @@ function renderLesson1(body, state, showToast) {
           <div class="small muted"><strong>${grp.group}</strong></div>
           <div class="grid-3">
             ${grp.items.map((f) => `
-              <button type="button" class="syllable-btn" data-speak-py="${f.sample}" title="${f.desc}">
+              <button type="button" class="syllable-btn" data-speak-py="${f.key}" data-sample="${f.sample}" title="${f.desc}">
                 <strong>${f.py}</strong>
                 <span>${f.sample}</span>
               </button>
@@ -238,7 +238,7 @@ function renderLesson1(body, state, showToast) {
     groupBox.querySelectorAll('[data-init-py]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedItem = grp.items.find((x) => x.py === btn.dataset.initPy);
-        speakChinese(selectedItem.hanzi, { speed: state.speed, toneHint: selectedItem.tone });
+        playSyllable(selectedItem.callKey, state.speed);
         renderGroup();
         renderDetail();
       });
@@ -253,12 +253,18 @@ function renderLesson1(body, state, showToast) {
           <strong style="margin-left:8px">${selectedItem.sample}</strong>
           <span class="muted">(${selectedItem.meaning})</span>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" id="l1-say-detail">🔊 Ещё раз</button>
       </div>
       <p class="small">${selectedItem.guide}</p>
+      <div class="grid-2">
+        <button type="button" class="btn btn-primary btn-sm" id="l1-say-call">🔊 Звук «${selectedItem.py}» (${selectedItem.callLabel})</button>
+        <button type="button" class="btn btn-outline btn-sm" id="l1-say-detail">🔊 Пример: ${selectedItem.sample}</button>
+      </div>
     `;
+    detailBox.querySelector('#l1-say-call').addEventListener('click', () => {
+      playSyllable(selectedItem.callKey, state.speed);
+    });
     detailBox.querySelector('#l1-say-detail').addEventListener('click', () => {
-      speakChinese(selectedItem.hanzi, { speed: state.speed, toneHint: selectedItem.tone });
+      playSyllable(selectedItem.sampleKey, state.speed);
     });
   }
 
@@ -276,17 +282,17 @@ function renderLesson1(body, state, showToast) {
 
   body.querySelectorAll('[data-speak-py]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const sample = btn.dataset.speakPy;
+      const key = btn.dataset.speakPy;
+      const sample = btn.dataset.sample || key;
       body.querySelector('#l1-final-desc').textContent = `${sample}: ${btn.title}`;
-      speakChinese(sample, { speed: state.speed, toneHint: 1 });
+      playSyllable(key, state.speed);
     });
   });
 
   body.querySelectorAll('[data-trap-play]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const text = btn.dataset.trapPlay;
-      const tone = Number(btn.dataset.tone);
-      speakChinese(text, { speed: state.speed, toneHint: tone });
+      speakChinese(text, { speed: state.speed });
     });
   });
 
@@ -323,7 +329,7 @@ function renderLesson2(body, state, showToast, refreshChrome) {
   function renderQuartet() {
     const q = TONE_QUARTETS[activeQuartet];
     grid.innerHTML = q.items.map((item) => `
-      <button type="button" class="syllable-btn" data-q-hanzi="${item.hanzi}" data-q-tone="${item.tone}">
+      <button type="button" class="syllable-btn" data-q-hanzi="${item.hanzi}" data-q-py="${item.py}">
         <span class="hanzi-md tone-${item.tone}">${item.hanzi}</span>
         <strong class="tone-${item.tone}">${item.py}</strong>
         <span>${item.tone}-й тон · ${item.meaning}</span>
@@ -332,9 +338,8 @@ function renderLesson2(body, state, showToast, refreshChrome) {
 
     grid.querySelectorAll('[data-q-hanzi]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const hz = btn.dataset.qHanzi;
-        const tone = Number(btn.dataset.qTone);
-        speakChinese(hz, { speed: state.speed, toneHint: tone });
+        const py = btn.dataset.qPy;
+        speakChinese(py, { speed: state.speed });
       });
     });
   }
@@ -421,10 +426,7 @@ function renderLesson3(body, state, showToast) {
     `;
 
     detail.querySelector('#l3-play-pair').addEventListener('click', () => {
-      speakChinese(selectedPair.hanzi, {
-        speed: state.speed,
-        toneHint: [selectedPair.t1, selectedPair.t2]
-      });
+      speakChinese(selectedPair.hanzi, { speed: state.speed, pinyinHint: selectedPair.py });
     });
 
     detail.querySelector('#l3-save-pair').addEventListener('click', () => {
@@ -447,15 +449,12 @@ function renderLesson3(body, state, showToast) {
     body.querySelectorAll('#l3-matrix .matrix-cell').forEach((c) => c.classList.remove('selected'));
     cell.classList.add('selected');
     renderPairDetail();
-    speakChinese(selectedPair.hanzi, {
-      speed: state.speed,
-      toneHint: [selectedPair.t1, selectedPair.t2]
-    });
+    speakChinese(selectedPair.hanzi, { speed: state.speed, pinyinHint: selectedPair.py });
   });
 
   body.querySelectorAll('[data-sandhi-say]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      speakChinese(btn.dataset.sandhiSay, { speed: state.speed, toneHint: [2, 3] });
+      speakChinese(btn.dataset.sandhiSay, { speed: state.speed });
     });
   });
 
@@ -606,7 +605,7 @@ function renderLesson5(body, state, showToast, refreshChrome) {
     vocabList.querySelectorAll('[data-say-word]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const w = HSK1_VOCAB.find((x) => x.id === btn.dataset.sayWord);
-        speakChinese(w.char, { speed: state.speed, toneHint: w.tone });
+        speakChinese(w.char, { speed: state.speed, pinyinHint: w.py });
       });
     });
 

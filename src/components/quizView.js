@@ -5,7 +5,7 @@ import {
   KEY_RADICALS,
   SENTENCE_BUILDERS
 } from '../data/curriculum.js';
-import { speakChinese, playToneContour } from '../audio.js';
+import { speakChinese } from '../audio.js';
 import { addXp, saveState, getDueSrsWords, reviewSrsWord } from '../storage.js';
 
 function shuffle(arr) {
@@ -140,10 +140,10 @@ function runToneQuiz(stage, state, showToast, refreshChrome) {
           <span class="tag">Шкала Чжао</span>
         </div>
         <div class="card-soft stack-sm" style="text-align:center">
-          <div class="muted small">Нажмите, чтобы услышать слог и контур тона:</div>
+          <div class="muted small">Нажмите, чтобы услышать произношение носителя:</div>
           <div class="row" style="justify-content:center">
             <button type="button" class="btn btn-primary" id="qt-play">🔊 Слушать (${current.hanzi})</button>
-            <button type="button" class="btn btn-outline" id="qt-contour">〰️ Контур</button>
+            <button type="button" class="btn btn-outline" id="qt-slow">🐢 Медленно</button>
           </div>
         </div>
         <div class="stack-sm">
@@ -160,10 +160,10 @@ function runToneQuiz(stage, state, showToast, refreshChrome) {
     `;
 
     stage.querySelector('#qt-play').addEventListener('click', () => {
-      speakChinese(current.hanzi, { speed: state.speed, toneHint: current.tone });
+      speakChinese(current.py, { speed: state.speed });
     });
-    stage.querySelector('#qt-contour').addEventListener('click', () => {
-      playToneContour(current.tone, state.speed);
+    stage.querySelector('#qt-slow').addEventListener('click', () => {
+      speakChinese(current.py, { speed: 0.7 });
     });
 
     stage.querySelectorAll('[data-opt-tone]').forEach((btn) => {
@@ -190,7 +190,7 @@ function runToneQuiz(stage, state, showToast, refreshChrome) {
       current = pool[Math.floor(Math.random() * pool.length)];
       answered = false;
       render();
-      speakChinese(current.hanzi, { speed: state.speed, toneHint: current.tone });
+      speakChinese(current.py, { speed: state.speed });
     });
   }
 
@@ -228,7 +228,7 @@ function runMinimalPairQuiz(stage, state, showToast, refreshChrome) {
     `;
 
     stage.querySelector('#mp-play').addEventListener('click', () => {
-      speakChinese(ch.target.hanzi, { speed: state.speed, toneHint: ch.target.tone });
+      speakChinese(ch.target.py, { speed: state.speed, pinyinHint: ch.target.py });
     });
 
     stage.querySelectorAll('[data-mp-py]').forEach((btn) => {
@@ -284,7 +284,7 @@ function runTonePairQuiz(stage, state, showToast, refreshChrome) {
           <div class="muted">${target.meaning}</div>
           <div class="row" style="justify-content:center">
             <button type="button" class="btn btn-primary btn-sm" id="tp-play">🔊 Слушать слово</button>
-            <button type="button" class="btn btn-outline btn-sm" id="tp-contour">〰️ Контур пары</button>
+            <button type="button" class="btn btn-outline btn-sm" id="tp-slow">🐢 Медленно</button>
           </div>
         </div>
         <div class="stack-sm">
@@ -304,11 +304,10 @@ function runTonePairQuiz(stage, state, showToast, refreshChrome) {
     `;
 
     stage.querySelector('#tp-play').addEventListener('click', () => {
-      speakChinese(target.hanzi, { speed: state.speed, toneHint: [target.t1, target.t2] });
+      speakChinese(target.hanzi, { speed: state.speed });
     });
-    stage.querySelector('#tp-contour').addEventListener('click', () => {
-      const effectiveT1 = target.t1 === 3 && target.t2 === 3 ? 2 : target.t1;
-      playToneContour([effectiveT1, target.t2], state.speed);
+    stage.querySelector('#tp-slow').addEventListener('click', () => {
+      speakChinese(target.hanzi, { speed: 0.7 });
     });
 
     stage.querySelectorAll('[data-tp-code]').forEach((btn) => {
@@ -574,13 +573,13 @@ function runSrsSession(stage, state, showToast, refreshChrome) {
     `;
 
     stage.querySelector('#srs-say').addEventListener('click', () => {
-      speakChinese(word.char, { speed: state.speed, toneHint: word.tone });
+      speakChinese(word.char, { speed: state.speed, pinyinHint: word.py });
     });
 
     if (!revealed) {
       stage.querySelector('#srs-reveal').addEventListener('click', () => {
         revealed = true;
-        speakChinese(word.char, { speed: state.speed, toneHint: word.tone });
+        speakChinese(word.char, { speed: state.speed, pinyinHint: word.py });
         render();
       });
     } else {

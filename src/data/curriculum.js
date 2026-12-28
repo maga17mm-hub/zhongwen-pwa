@@ -75,10 +75,10 @@ export const PINYIN_INITIAL_GROUPS = [
     place: 'Смычка губ',
     tip: 'В китайском b и p оба глухие! Разница не в звонкости (как б/п), а в сильном выдохе на p.',
     items: [
-      { py: 'b', sample: 'bā', hanzi: '八', meaning: 'восемь', tone: 1, guide: 'Без придыхания: мягкое «п», голосовые связки не дрожат (лист бумаги перед ртом не двигается).' },
-      { py: 'p', sample: 'pà', hanzi: '怕', meaning: 'бояться', tone: 4, guide: 'С сильным выдохом: произнесите «п» так резко, чтобы бумажка перед губами колыхнулась.' },
-      { py: 'm', sample: 'mā', hanzi: '妈', meaning: 'мама', tone: 1, guide: 'Как русское «м», губы сомкнуты, звук идёт через нос.' },
-      { py: 'f', sample: 'fā', hanzi: '发', meaning: 'отправлять', tone: 1, guide: 'Верхние зубы слегка касаются нижней губы, как русское «ф».' }
+      { py: 'b', callKey: 'bo1', callLabel: 'bo', sample: 'bā', sampleKey: 'ba1', hanzi: '八', meaning: 'восемь', tone: 1, guide: 'Без придыхания: мягкое «п», голосовые связки не дрожат (лист бумаги перед ртом не двигается).' },
+      { py: 'p', callKey: 'po1', callLabel: 'po', sample: 'pà', sampleKey: 'pa4', hanzi: '怕', meaning: 'бояться', tone: 4, guide: 'С сильным выдохом: произнесите «п» так резко, чтобы бумажка перед губами колыхнулась.' },
+      { py: 'm', callKey: 'mo1', callLabel: 'mo', sample: 'mā', sampleKey: 'ma1', hanzi: '妈', meaning: 'мама', tone: 1, guide: 'Как русское «м», губы сомкнуты, звук идёт через нос.' },
+      { py: 'f', callKey: 'fo1', callLabel: 'fo', sample: 'fā', sampleKey: 'fa1', hanzi: '发', meaning: 'отправлять', tone: 1, guide: 'Верхние зубы слегка касаются нижней губы, как русское «ф».' }
     ]
   },
   {
@@ -87,10 +87,10 @@ export const PINYIN_INITIAL_GROUPS = [
     place: 'Кончик языка у бугорков за верхними зубами',
     tip: 'd — глухое без выдоха (не звонкое «д»), t — с мощным толчком воздуха.',
     items: [
-      { py: 'd', sample: 'dà', hanzi: '大', meaning: 'большой', tone: 4, guide: 'Чистое непридыхательное «т» (мягче, чем русское «д», без гудения связок).' },
-      { py: 't', sample: 'tā', hanzi: '他', meaning: 'он', tone: 1, guide: 'Очень резкое «т» с придыханием (бумажка должна дрогнуть).' },
-      { py: 'n', sample: 'nǐ', hanzi: '你', meaning: 'ты', tone: 3, guide: 'Как русское «н», кончик языка у верхних альвеол.' },
-      { py: 'l', sample: 'lái', hanzi: '来', meaning: 'приходить', tone: 2, guide: 'Чистое «л» ближе к европейскому, без глубокого русского «ы»-призвука.' }
+      { py: 'd', callKey: 'de1', callLabel: 'de', sample: 'dà', sampleKey: 'da4', hanzi: '大', meaning: 'большой', tone: 4, guide: 'Чистое непридыхательное «т» (мягче, чем русское «д», без гудения связок).' },
+      { py: 't', callKey: 'te1', callLabel: 'te', sample: 'tā', sampleKey: 'ta1', hanzi: '他', meaning: 'он', tone: 1, guide: 'Очень резкое «т» с придыханием (бумажка должна дрогнуть).' },
+      { py: 'n', callKey: 'ne1', callLabel: 'ne', sample: 'nǐ', sampleKey: 'ni3', hanzi: '你', meaning: 'ты', tone: 3, guide: 'Как русское «н», кончик языка у верхних альвеол.' },
+      { py: 'l', callKey: 'le1', callLabel: 'le', sample: 'lái', sampleKey: 'lai2', hanzi: '来', meaning: 'приходить', tone: 2, guide: 'Чистое «л» ближе к европейскому, без глубокого русского «ы»-призвука.' }
     ]
   },
   {
@@ -99,9 +99,9 @@ export const PINYIN_INITIAL_GROUPS = [
     place: 'Задняя часть языка у мягкого нёба',
     tip: 'Та же пара: g без выдоха, k с резким выдохом; h — глубокий придыхательный «х».',
     items: [
-      { py: 'g', sample: 'gē', hanzi: '哥', meaning: 'старший брат', tone: 1, guide: 'Глухое «к» без выдоха (среднее между «к» и «г», но связки молчат).' },
-      { py: 'k', sample: 'kā', hanzi: '咖', meaning: 'кофе (слог)', tone: 1, guide: 'Резкое «к» с сильным толчком воздуха из горла.' },
-      { py: 'h', sample: 'hē', hanzi: '喝', meaning: 'пить', tone: 1, guide: 'Более мягкое, глубокое трение воздуха, чем русское твёрдое «х».' }
+      { py: 'g', callKey: 'ge1', callLabel: 'ge', sample: 'gē', sampleKey: 'ge1', hanzi: '哥', meaning: 'старший брат', tone: 1, guide: 'Глухое «к» без выдоха (среднее между «к» и «г», но связки молчат).' },
+      { py: 'k', callKey: 'ke1', callLabel: 'ke', sample: 'kā', sampleKey: 'ka1', hanzi: '咖', meaning: 'кофе (слог)', tone: 1, guide: 'Резкое «к» с сильным толчком воздуха из горла.' },
+      { py: 'h', callKey: 'he1', callLabel: 'he', sample: 'hē', sampleKey: 'he1', hanzi: '喝', meaning: 'пить', tone: 1, guide: 'Более мягкое, глубокое трение воздуха, чем русское твёрдое «х».' }
     ]
   },
   {
@@ -110,9 +110,9 @@ export const PINYIN_INITIAL_GROUPS = [
     place: 'Спинка языка к твёрдому нёбу, кончик у нижних зубов',
     tip: 'Никогда не читайте по-английски! Всегда очень мягкие, губы чуть растянуты как в улыбке.',
     items: [
-      { py: 'j', sample: 'jī', hanzi: '鸡', meaning: 'курица', tone: 1, guide: 'Мягкое слитное «тьсь» без выдоха (кончик языка опущен за нижние зубы).' },
-      { py: 'q', sample: 'qī', hanzi: '七', meaning: 'семь', tone: 1, guide: 'Мягкое «тьсь» с сильным придыханием (не «кью»!).' },
-      { py: 'x', sample: 'xī', hanzi: '西', meaning: 'запад', tone: 1, guide: 'Очень мягкое «сь», похожее на мягкое «щ» без округления губ.' }
+      { py: 'j', callKey: 'ji1', callLabel: 'ji', sample: 'jī', sampleKey: 'ji1', hanzi: '鸡', meaning: 'курица', tone: 1, guide: 'Мягкое слитное «тьсь» без выдоха (кончик языка опущен за нижние зубы).' },
+      { py: 'q', callKey: 'qi1', callLabel: 'qi', sample: 'qī', sampleKey: 'qi1', hanzi: '七', meaning: 'семь', tone: 1, guide: 'Мягкое «тьсь» с сильным придыханием (не «кью»!).' },
+      { py: 'x', callKey: 'xi1', callLabel: 'xi', sample: 'xī', sampleKey: 'xi1', hanzi: '西', meaning: 'запад', tone: 1, guide: 'Очень мягкое «сь», похожее на мягкое «щ» без округления губ.' }
     ]
   },
   {
@@ -121,10 +121,10 @@ export const PINYIN_INITIAL_GROUPS = [
     place: 'Кончик языка загнут назад к твёрдому нёбу',
     tip: 'Твёрдые «свёрнутые» звуки: кончик языка приподнят и загнут чуть назад.',
     items: [
-      { py: 'zh', sample: 'zhī', hanzi: '知', meaning: 'знать', tone: 1, guide: 'Твёрдое слитное «дж» без придыхания и почти без звонкости, язык загнут назад.' },
-      { py: 'ch', sample: 'chī', hanzi: '吃', meaning: 'есть', tone: 1, guide: 'Твёрдое «ч» с сильным выдохом и загнутым кончиком языка.' },
-      { py: 'sh', sample: 'shī', hanzi: '师', meaning: 'учитель', tone: 1, guide: 'Твёрдое «ш», но язык дальше назад, чем в русском «ш».' },
-      { py: 'r', sample: 'rì', hanzi: '日', meaning: 'солнце / день', tone: 4, guide: 'НЕ раскатистое русское «р»! Язык как для «ж», но губы расслаблены — похоже на английское r + лёгкое ж.' }
+      { py: 'zh', callKey: 'zhi1', callLabel: 'zhi', sample: 'zhī', sampleKey: 'zhi1', hanzi: '知', meaning: 'знать', tone: 1, guide: 'Твёрдое слитное «дж» без придыхания и почти без звонкости, язык загнут назад.' },
+      { py: 'ch', callKey: 'chi1', callLabel: 'chi', sample: 'chī', sampleKey: 'chi1', hanzi: '吃', meaning: 'есть', tone: 1, guide: 'Твёрдое «ч» с сильным выдохом и загнутым кончиком языка.' },
+      { py: 'sh', callKey: 'shi1', callLabel: 'shi', sample: 'shī', sampleKey: 'shi1', hanzi: '师', meaning: 'учитель', tone: 1, guide: 'Твёрдое «ш», но язык дальше назад, чем в русском «ш».' },
+      { py: 'r', callKey: 'ri4', callLabel: 'ri', sample: 'rì', sampleKey: 'ri4', hanzi: '日', meaning: 'солнце / день', tone: 4, guide: 'НЕ раскатистое русское «р»! Язык как для «ж», но губы расслаблены — похоже на английское r + лёгкое ж.' }
     ]
   },
   {
@@ -133,37 +133,37 @@ export const PINYIN_INITIAL_GROUPS = [
     place: 'Плоский язык упирается в верхние/нижние зубы',
     tip: 'Обратите внимание: c — это всегда «ц» с придыханием, а z — «дз/ц» без выдоха!',
     items: [
-      { py: 'z', sample: 'zì', hanzi: '字', meaning: 'иероглиф', tone: 4, guide: 'Слитное «дз» / мягкое «ц» без толчка воздуха.' },
-      { py: 'c', sample: 'cì', hanzi: '次', meaning: 'раз', tone: 4, guide: 'Резкое «ц» с сильным придыханием (не читайте как «к» или «с»!).' },
-      { py: 's', sample: 'sì', hanzi: '四', meaning: 'четыре', tone: 4, guide: 'Чёткое свистящее русское «с».' }
+      { py: 'z', callKey: 'zi1', callLabel: 'zi', sample: 'zì', sampleKey: 'zi4', hanzi: '字', meaning: 'иероглиф', tone: 4, guide: 'Слитное «дз» / мягкое «ц» без толчка воздуха.' },
+      { py: 'c', callKey: 'ci1', callLabel: 'ci', sample: 'cì', sampleKey: 'ci4', hanzi: '次', meaning: 'раз', tone: 4, guide: 'Резкое «ц» с сильным придыханием (не читайте как «к» или «с»!).' },
+      { py: 's', callKey: 'si1', callLabel: 'si', sample: 'sì', sampleKey: 'si4', hanzi: '四', meaning: 'четыре', tone: 4, guide: 'Чёткое свистящее русское «с».' }
     ]
   }
 ];
 
 export const PINYIN_FINALS = [
   { group: 'Простые гласные (单韵母)', items: [
-    { py: 'a', sample: 'ā', desc: 'Широко открытый рот «а»' },
-    { py: 'o', sample: 'ō', desc: 'Округлые губы «уо»' },
-    { py: 'e', sample: 'ē', desc: 'Нечто среднее между «э» и «ы» (язык назад)' },
-    { py: 'i', sample: 'yī', desc: 'Чистое «и» (после z/c/s и zh/ch/sh/r звучит как твёрдое «ы»!)' },
-    { py: 'u', sample: 'wū', desc: 'Губы узкой трубочкой «у»' },
-    { py: 'ü', sample: 'yū', desc: 'Губы как «у», язык как «и» (после j, q, x, y точки не пишутся!)' }
+    { py: 'a', sample: 'ā', key: 'a1', desc: 'Широко открытый рот «а»' },
+    { py: 'o', sample: 'ō', key: 'o1', desc: 'Округлые губы «уо»' },
+    { py: 'e', sample: 'ē', key: 'e1', desc: 'Нечто среднее между «э» и «ы» (язык назад)' },
+    { py: 'i', sample: 'yī', key: 'yi1', desc: 'Чистое «и» (после z/c/s и zh/ch/sh/r звучит как твёрдое «ы»!)' },
+    { py: 'u', sample: 'wū', key: 'wu1', desc: 'Губы узкой трубочкой «у»' },
+    { py: 'ü', sample: 'yū', key: 'yu1', desc: 'Губы как «у», язык как «и» (после j, q, x, y точки не пишутся!)' }
   ]},
   { group: 'Составные (复韵母)', items: [
-    { py: 'ai', sample: 'ài', desc: 'ай (любовь 爱)' },
-    { py: 'ei', sample: 'ēi', desc: 'эй' },
-    { py: 'ao', sample: 'hǎo', desc: 'ао (хорошо 好)' },
-    { py: 'ou', sample: 'kǒu', desc: 'оу (рот 口)' },
-    { py: 'ie', sample: 'xiè', desc: 'иэ (спасибо 谢)' },
-    { py: 'uo', sample: 'guó', desc: 'уо (страна 国)' }
+    { py: 'ai', sample: 'ài', key: 'ai1', desc: 'ай (любовь 爱 ài)' },
+    { py: 'ei', sample: 'ēi', key: 'ei1', desc: 'эй' },
+    { py: 'ao', sample: 'hǎo', key: 'ao1', desc: 'ао (хорошо 好 hǎo)' },
+    { py: 'ou', sample: 'kǒu', key: 'ou1', desc: 'оу (рот 口 kǒu)' },
+    { py: 'ie', sample: 'xiè', key: 'ye1', desc: 'иэ (спасибо 谢 xiè)' },
+    { py: 'uo', sample: 'guó', key: 'wo1', desc: 'уо (страна 国 guó)' }
   ]},
   { group: 'Носовые -n / -ng (鼻韵母)', items: [
-    { py: 'an', sample: 'sān', desc: 'Переднее -н (кончик языка к альвеолам)' },
-    { py: 'ang', sample: 'bāng', desc: 'Заднее -нг (корень языка назад, без чёткого «г»)' },
-    { py: 'en', sample: 'rén', desc: 'Переднее «эн» (человек 人)' },
-    { py: 'eng', sample: 'péng', desc: 'Глубокое носовое «энг» (друг 朋友)' },
-    { py: 'in / ing', sample: 'tīng', desc: 'Переднее «ин» vs глубокое носовое «инг» (听)' },
-    { py: 'ong', sample: 'zhōng', desc: 'Глубокое «унг» (Китай 中国)' }
+    { py: 'an', sample: 'sān', key: 'an1', desc: 'Переднее -н (кончик языка к альвеолам)' },
+    { py: 'ang', sample: 'bāng', key: 'ang1', desc: 'Заднее -нг (корень языка назад, без чёткого «г»)' },
+    { py: 'en', sample: 'rén', key: 'en1', desc: 'Переднее «эн» (человек 人)' },
+    { py: 'eng', sample: 'péng', key: 'eng1', desc: 'Глубокое носовое «энг» (друг 朋友)' },
+    { py: 'in / ing', sample: 'tīng', key: 'yin1', desc: 'Переднее «ин» (yin) vs глубокое носовое «инг» (ying)' },
+    { py: 'ong', sample: 'zhōng', key: 'zhong1', desc: 'Глубокое «унг» (в слоге zhōng — Китай 中国)' }
   ]}
 ];
 

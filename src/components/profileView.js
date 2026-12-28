@@ -59,17 +59,14 @@ export function renderProfileView(root, ctx) {
 
       <section class="card stack-sm">
         <div class="row-between">
-          <strong>Диагностика озвучки</strong>
-          <span class="tag ${audioStatus.hasZhVoice ? 'tag-jade' : 'tag-amber'}">
-            ${audioStatus.hasZhVoice ? 'Голос zh-CN найден' : 'Резерв: контур Чжао'}
-          </span>
+          <strong>Озвучка носителя</strong>
+          <span class="tag tag-jade">${audioStatus.bundledCount} живых записей</span>
         </div>
         <p class="small muted">
-          ${audioStatus.hasZhVoice
-            ? `Используется системный голос: ${audioStatus.voiceName}.`
-            : 'Системный пакет речи zh-CN не найден в этом браузере — звучит точный тоновый синтезатор Чжао. На iPhone и Android голос китайского языка обычно встроен автоматически.'}
+          Все звуки пиньиня, тоны и слова HSK 1 озвучены реальными голосами носителей китайского языка (наборы audio-cmn CC-BY-SA и Public Domain).
+          ${audioStatus.hasZhVoice ? ` Для произвольных новых слов также доступен системный голос: ${audioStatus.voiceName}.` : ''}
         </p>
-        <button type="button" class="btn btn-outline btn-sm" id="prof-test-audio">🔊 Проверить звук («你好»)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="prof-test-audio">🔊 Проверить живой голос («你好»)</button>
       </section>
 
       <section class="card stack-sm">
@@ -103,7 +100,7 @@ export function renderProfileView(root, ctx) {
     `;
 
     root.querySelector('#prof-test-audio').addEventListener('click', () => {
-      speakChinese('你好', { speed: state.speed, toneHint: [2, 3] });
+      speakChinese('你好', { speed: state.speed });
       showToast('Воспроизведено «你好» (ní hǎo)');
     });
 

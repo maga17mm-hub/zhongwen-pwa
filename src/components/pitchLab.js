@@ -1,5 +1,5 @@
 import { CHAO_TONES } from '../data/curriculum.js';
-import { getToneContourPoints, playToneContour } from '../audio.js';
+import { getToneContourPoints, playSyllable } from '../audio.js';
 
 // Визуализация шкалы Чжао [1..5] + детектор основного тона голоса (F0 автокорреляция)
 export function createPitchLab(container, { onTonePracticed } = {}) {
@@ -9,6 +9,14 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
   let stream = null;
   let rafId = null;
   let recCtx = null;
+
+  const toneSyllableMap = {
+    1: { key: 'ma1', label: 'mā (мама)' },
+    2: { key: 'ma2', label: 'má (конопля)' },
+    3: { key: 'ma3', label: 'mǎ (лошадь)' },
+    4: { key: 'ma4', label: 'mà (ругать)' },
+    0: { key: 'ma5', label: 'ma (вопрос)' }
+  };
 
   container.innerHTML = `
     <div class="stack">
@@ -27,7 +35,7 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
       <div id="pitch-tone-info" class="card-soft stack-sm"></div>
 
       <div class="grid-2">
-        <button type="button" class="btn btn-outline" id="btn-play-contour">🔊 Слушать контур</button>
+        <button type="button" class="btn btn-outline" id="btn-play-contour">🔊 Слушать: mā</button>
         <button type="button" class="btn btn-primary" id="btn-mic-record">🎙️ Записать голос</button>
       </div>
       <div id="mic-feedback" class="small muted">Нажмите «Записать голос», произнесите слог «ма» и сравните свою линию с эталоном.</div>
@@ -37,15 +45,18 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
   const canvas = container.querySelector('#pitch-canvas');
   const ctx = canvas.getContext('2d');
   const infoBox = container.querySelector('#pitch-tone-info');
+  const playBtn = container.querySelector('#btn-play-contour');
   const micBtn = container.querySelector('#btn-mic-record');
   const feedbackEl = container.querySelector('#mic-feedback');
 
   function renderInfo() {
     const t = CHAO_TONES.find((x) => x.tone === selectedTone) || CHAO_TONES[0];
+    const ex = toneSyllableMap[selectedTone] || toneSyllableMap[1];
+    playBtn.textContent = `🔊 Голос: ${ex.label.split(' ')[0]}`;
     infoBox.innerHTML = `
       <div class="row-between">
         <strong style="color:${t.color}">${t.name} · шкала [${t.chao}]</strong>
-        <span class="tag">${t.mark}</span>
+        <span class="tag">${ex.label}</span>
       </div>
       <p class="small">${t.desc}</p>
       <p class="small muted"><strong>Подсказка:</strong> ${t.russianCue}</p>
@@ -128,7 +139,7 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
     let rms = 0;
     for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
     rms = Math.sqrt(rms / buf.length);
-    if (rms < 0.015) return -1; // тишина
+    if (rms < 0.015) return -1;
 
     const minPeriod = Math.floor(sampleRate / 450);
     const maxPeriod = Math.floor(sampleRate / 75);
@@ -272,11 +283,13 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
     btn.classList.add('active');
     renderInfo();
     drawChart();
-    playToneContour(selectedTone, 1.0);
+    const ex = toneSyllableMap[selectedTone] || toneSyllableMap[1];
+    playSyllable(ex.key, 1.0);
   });
 
-  container.querySelector('#btn-play-contour').addEventListener('click', () => {
-    playToneContour(selectedTone, 1.0);
+  playBtn.addEventListener('click', () => {
+    const ex = toneSyllableMap[selectedTone] || toneSyllableMap[1];
+    playSyllable(ex.key, 1.0);
   });
 
   micBtn.addEventListener('click', () => {
