@@ -11,6 +11,7 @@ import { speakChinese } from '../audio.js';
 import { icon } from '../icons.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
+import { mountSyllableBuilder, mountRandomSyllables, mountReadingDrills } from './phoneticsLab.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -101,9 +102,9 @@ function renderQuizHub(root, setActiveQuizMode) {
   const modes = [
     {
       id: 'traps',
-      badge: 'Звуки Pinyin',
-      title: '1. Тренажёр Pinyin',
-      desc: 'Чтение слогов, инициали и финали, различение похожих пар b/p, zh/ch/sh, j/q/x, z/c/s.'
+      badge: 'Блок 0 · Pinyin',
+      title: '1. Тренажёр Pinyin и чтения',
+      desc: 'Звуки по аудио, сравнение пар b/p, zh/ch/sh, j/q/x, сборка слогов, случайные слоги и чтение фраз.'
     },
     {
       id: 'tones',
@@ -167,9 +168,12 @@ function runPinyinTrainer(stage, state) {
 
   function renderMode() {
     stage.innerHTML = `
-      <div class="segmented" id="py-sub">
-        <button type="button" class="${subMode === 'pairs' ? 'active' : ''}" data-pm="pairs">Ловушки и пары</button>
-        <button type="button" class="${subMode === 'syllables' ? 'active' : ''}" data-pm="syllables">Чтение слогов</button>
+      <div class="row wrap" id="py-sub">
+        <button type="button" class="chip ${subMode === 'pairs' ? 'active' : ''}" data-pm="pairs">Сравнение пар</button>
+        <button type="button" class="chip ${subMode === 'syllables' ? 'active' : ''}" data-pm="syllables">Звук по аудио</button>
+        <button type="button" class="chip ${subMode === 'builder' ? 'active' : ''}" data-pm="builder">Собери слог</button>
+        <button type="button" class="chip ${subMode === 'random' ? 'active' : ''}" data-pm="random">Случайные слоги</button>
+        <button type="button" class="chip ${subMode === 'reading' ? 'active' : ''}" data-pm="reading">Чтение фраз</button>
       </div>
       <div id="py-inner" class="stack"></div>
     `;
@@ -180,8 +184,20 @@ function runPinyinTrainer(stage, state) {
       });
     });
     const inner = stage.querySelector('#py-inner');
-    if (subMode === 'pairs') runPairsSub(inner);
-    else runSyllableSub(inner);
+    if (subMode === 'pairs') {
+      runPairsSub(inner);
+    } else if (subMode === 'syllables') {
+      runSyllableSub(inner);
+    } else if (subMode === 'builder') {
+      inner.innerHTML = '<div class="card stack"><strong>Составление слогов из инициалей и финалей</strong><div id="py-lab-slot"></div></div>';
+      mountSyllableBuilder(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed });
+    } else if (subMode === 'random') {
+      inner.innerHTML = '<div class="card stack"><strong>Чтение случайно сгенерированных слогов</strong><div id="py-lab-slot"></div></div>';
+      mountRandomSyllables(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed });
+    } else if (subMode === 'reading') {
+      inner.innerHTML = '<div class="card stack"><strong>Чтение слов и коротких предложений</strong><div id="py-lab-slot"></div></div>';
+      mountReadingDrills(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed });
+    }
   }
 
   function runPairsSub(targetBox) {

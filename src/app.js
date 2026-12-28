@@ -5,18 +5,19 @@ import { renderQuizView } from './components/quizView.js';
 import { renderProfileView } from './components/profileView.js';
 import { icon } from './icons.js';
 
-const APP_VERSION = '3.0';
+const APP_VERSION = '4.0';
 const SITE_URL = 'https://maga17mm-hub.github.io/zhongwen-pwa/';
 
 let state = loadState();
 let currentTab = 'path';
-let activeBlockId = state.lastBlockId || 'block-1';
-let activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b1-t1';
+let activeBlockId = state.lastBlockId || 'block-0';
+let activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b0-t1';
 let activeBlockTestId = null;
 let activeQuizMode = null;
 let deferredInstallPrompt = null;
 let expandedDrawerBlockId = null;
 
+const topBarEl = document.querySelector('.top-bar');
 const mainEl = document.getElementById('main-content');
 const speedBtn = document.getElementById('btn-speed-toggle');
 const speedBadge = document.getElementById('speed-badge');
@@ -53,6 +54,34 @@ function refreshChrome() {
   }
 }
 
+// Умное появление верхней шапки при малейшем скролле вверх
+let lastScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+let upScrollAccum = 0;
+
+if (typeof window !== 'undefined' && topBarEl) {
+  window.addEventListener('scroll', () => {
+    const currY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+    const dy = currY - lastScrollY;
+    lastScrollY = currY;
+
+    if (drawerEl?.classList.contains('open') || currY <= 48) {
+      topBarEl.classList.remove('top-bar-hidden');
+      upScrollAccum = 0;
+      return;
+    }
+
+    if (dy > 8 && currY > 74) {
+      topBarEl.classList.add('top-bar-hidden');
+      upScrollAccum = 0;
+    } else if (dy < 0) {
+      upScrollAccum += -dy;
+      if (upScrollAccum >= 4 || dy <= -4) {
+        topBarEl.classList.remove('top-bar-hidden');
+      }
+    }
+  }, { passive: true });
+}
+
 function renderDrawerTree() {
   if (!drawerTreeEl) return;
 
@@ -64,7 +93,7 @@ function renderDrawerTree() {
           <div class="drawer-block-item ${isExpanded ? 'expanded' : ''}">
             <button type="button" class="drawer-block-trigger" data-drawer-block="${block.id}" aria-expanded="${isExpanded ? 'true' : 'false'}">
               <div class="drawer-block-meta">
-                <span class="drawer-block-kicker">Блок ${block.number}</span>
+                <span class="drawer-block-kicker">Блок ${block.number}${block.number === 0 ? ' · Старт' : ''}</span>
                 <strong class="drawer-block-title">${escapeHtml(block.title)}</strong>
               </div>
               <span class="drawer-chevron">${icon('chevronDown', 16)}</span>
@@ -143,6 +172,7 @@ function renderDrawerTree() {
 
 function openDrawer() {
   if (!drawerEl || !drawerBackdrop) return;
+  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
   renderDrawerTree();
   drawerBackdrop.classList.add('open');
   drawerEl.classList.add('open');
@@ -173,10 +203,11 @@ document.addEventListener('keydown', (e) => {
 function setTab(tab) {
   const sameTab = currentTab === tab;
   currentTab = tab;
+  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
   if (tab === 'path') {
     activeBlockTestId = null;
     if (!activeLessonId) {
-      activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b1-t1';
+      activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b0-t1';
     }
   }
   if (tab === 'quiz' && sameTab) {
@@ -190,9 +221,10 @@ function setTab(tab) {
 }
 
 function setActiveLesson(topicId) {
-  const resolved = getTopicById(topicId) ? topicId : 'b1-t1';
+  const resolved = getTopicById(topicId) ? topicId : 'b0-t1';
   activeLessonId = resolved;
   activeBlockTestId = null;
+  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
   const topic = getTopicById(resolved);
   if (topic) {
     activeBlockId = topic.blockId;
@@ -207,12 +239,14 @@ function setActiveLesson(topicId) {
 function setActiveBlockTest(blockId) {
   activeBlockTestId = blockId;
   if (blockId) activeBlockId = blockId;
+  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 function setActiveQuizMode(mode) {
   activeQuizMode = mode;
+  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }

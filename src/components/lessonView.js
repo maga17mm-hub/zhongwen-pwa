@@ -15,9 +15,11 @@ import {
   KEY_RADICALS
 } from '../data/curriculum.js';
 import { speakChinese, playSyllable } from '../audio.js';
+import { saveState } from '../storage.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
 import { mountArticulationGuide } from './articulationGuide.js';
+import { mountSyllableBuilder, mountRandomSyllables, mountReadingDrills } from './phoneticsLab.js';
 import { icon } from '../icons.js';
 
 function escapeHtml(str) {
@@ -114,6 +116,14 @@ function renderBlockFinalTestView(container, ctx) {
 
   function render() {
     const total = test.questions.length;
+    const score = submitted
+      ? test.questions.reduce((acc, q, i) => acc + (answers[i] === q.correctIndex ? 1 : 0), 0)
+      : 0;
+    const pct = submitted ? Math.round((score / Math.max(1, total)) * 100) : 0;
+    const passThreshold = test.passScorePct || 70;
+    const passed = submitted && pct >= passThreshold;
+    const isGateBlocked = Boolean(test.isMandatoryBlock0 && submitted && !passed);
+    const nextBlock = BLOCKS.find((b) => b.number === block.number + 1) || null;
 
     container.innerHTML = `
       <div class="stack">
@@ -172,10 +182,25 @@ function renderBlockFinalTestView(container, ctx) {
             Проверить ответы
           </button>
         ` : `
+          <div class="card-soft stack-sm">
+            <div class="row-between">
+              <strong>Результат: ${score} из ${total} (${pct}%)</strong>
+              <span class="tag ${passed ? 'tag-jade' : 'tag-primary'}">${passed ? 'Зачтено' : `Нужно от ${passThreshold}%`}</span>
+            </div>
+            ${test.isMandatoryBlock0 ? (
+              passed
+                ? '<div class="small" style="color:var(--jade)">Блок 0 успешно пройден! Вы научились читать Pinyin, тоны и сочетания звуков и можете переходить к Блоку 1.</div>'
+                : `<div class="small" style="color:var(--danger)">Нельзя считать Блок 0 пройденным только после теории: для перехода к Блоку 1 наберите минимум ${passThreshold}%. Разберите ошибки выше и повторите тест.</div>`
+            ) : '<div class="small muted">Разбор каждого ответа показан выше.</div>'}
+          </div>
           <div class="grid-2">
             <button type="button" class="btn btn-outline" id="btn-retry-final">Пройти снова</button>
-            <button type="button" class="btn btn-primary" id="btn-finish-final">
-              ${block.number < BLOCKS.length ? `Блок ${block.number + 1} →` : 'К Теме 1.1'}
+            <button type="button" class="btn btn-primary" id="btn-finish-final" ${isGateBlocked ? 'disabled' : ''}>
+              ${isGateBlocked
+                ? `Сдайте от ${passThreshold}% →`
+                : nextBlock
+                  ? `Блок ${nextBlock.number} →`
+                  : 'К Теме 1.1'}
             </button>
           </div>
         `}
@@ -208,6 +233,14 @@ function renderBlockFinalTestView(container, ctx) {
           return;
         }
         submitted = true;
+        if (test.isMandatoryBlock0) {
+          const s = test.questions.reduce((acc, q, i) => acc + (answers[i] === q.correctIndex ? 1 : 0), 0);
+          const p = Math.round((s / Math.max(1, test.questions.length)) * 100);
+          if (p >= (test.passScorePct || 70)) {
+            state.block0Completed = true;
+            saveState(state);
+          }
+        }
         render();
       });
     } else {
@@ -217,22 +250,82 @@ function renderBlockFinalTestView(container, ctx) {
         render();
         window.scrollTo({ top: 0, behavior: 'auto' });
       });
-      container.querySelector('#btn-finish-final').addEventListener('click', () => {
-        const nextBlockTopic = TOPICS.find((t) => t.blockId === `block-${block.number + 1}`) || TOPICS[0];
-        setActiveLesson(nextBlockTopic.id);
-      });
+      const finishBtn = container.querySelector('#btn-finish-final');
+      if (finishBtn && !finishBtn.disabled) {
+        finishBtn.addEventListener('click', () => {
+          const nb = BLOCKS.find((b) => b.number === block.number + 1);
+          const targetBlockId = nb ? nb.id : 'block-1';
+          const nextBlockTopic = TOPICS.find((t) => t.blockId === targetBlockId) || TOPICS[0];
+          setActiveLesson(nextBlockTopic.id);
+        });
+      }
     }
   }
 
   render();
 }
 
+function renderSoundCardsSectionHtml(soundCards) {
+  return `
+    <section class="card stack" aria-label="Подробный разбор каждого звука">
+      <div class="row-between">
+        <strong>Разбор каждого звука и правила (аудио + артикуляция)</strong>
+        <span class="tag">${soundCards.length} шт.</span>
+      </div>
+      <div class="stack">
+        ${soundCards.map((c) => `
+          <article class="sound-detail-card stack-sm">
+            <div class="sound-detail-head">
+              <div class="row" style="gap:10px; align-items:center">
+                <div class="sound-symbol-badge">${escapeHtml(c.symbol)}</div>
+                <div>
+                  <div class="small muted">${escapeHtml(c.role || '')}</div>
+                  <strong>${escapeHtml(c.soundTitle || '')}</strong>
+                </div>
+              </div>
+              ${c.audioKey ? `
+                <button type="button" class="btn btn-primary btn-sm" data-syll-play="${escapeHtml(c.audioKey)}" aria-label="Слушать звук ${escapeHtml(c.symbol)}">
+                  ${icon('volume', 14)} Слушать
+                </button>
+              ` : ''}
+            </div>
+            <div class="sound-meta-grid">
+              <div><strong>Как произносится:</strong> ${escapeHtml(c.pronounce)}</div>
+              <div><strong>Язык, губы и органы речи:</strong> ${escapeHtml(c.organs)}</div>
+              <div><strong>На что обратить внимание:</strong> ${highlightInlineCjkHtml(c.watchOut)}</div>
+            </div>
+            ${(c.examples || []).length ? `
+              <div class="stack-sm">
+                <div class="small muted"><strong>Примеры (нажмите, чтобы услышать):</strong></div>
+                <div class="row wrap" style="gap:6px">
+                  ${c.examples.map((ex) => `
+                    <button type="button" class="breakdown-chip" style="cursor:pointer; font-family:inherit; color:var(--ink)" data-speak-text="${escapeHtml(ex.hanzi)}" data-speak-py="${escapeHtml(ex.py || '')}">
+                      ${icon('volume', 11)} <b>${escapeHtml(ex.py)}</b> · ${escapeHtml(ex.hanzi)} — ${escapeHtml(ex.ru)}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+            ${c.compare ? `
+              <div class="small muted" style="border-top:1px dashed var(--border); padding-top:6px">
+                <strong>Сравнение (${escapeHtml(c.compare.pair)}):</strong> ${highlightInlineCjkHtml(c.compare.note)}
+              </div>
+            ` : ''}
+          </article>
+        `).join('')}
+      </div>
+    </section>
+  `;
+}
+
 // Основной экран: открывается сразу выбранная тема (без словаря, без прогресса, вся китайская речь озвучена)
 function renderTopicDetail(container, topic, ctx) {
-  const { state, setActiveLesson, setActiveBlockTest, showToast } = ctx;
+  const { state, setActiveLesson, setActiveBlockTest, showToast, openDrawer } = ctx;
   const block = getBlockById(topic.blockId);
   const nextTopic = getNextTopic(topic.id);
   const prevTopic = getPrevTopic(topic.id);
+  const nextBlock = block ? BLOCKS.find((b) => b.number === block.number + 1) : null;
+  const block0Locked = Boolean(block?.number === 0 && !state.block0Completed);
   let hidePinyin = false;
 
   const quizAnswers = new Array((topic.quiz || []).length).fill(-1);
@@ -309,6 +402,8 @@ function renderTopicDetail(container, topic, ctx) {
           </div>
         </section>
       ` : ''}
+
+      ${(topic.soundCards || []).length ? renderSoundCardsSectionHtml(topic.soundCards) : ''}
 
       <!-- 4. ТАБЛИЦЫ, СЛОВА, ДИАЛОГ И ВИЗУАЛЬНЫЕ МОДУЛИ -->
       ${(topic.tables || []).length ? `
@@ -439,6 +534,12 @@ function renderTopicDetail(container, topic, ctx) {
               ? `<button type="button" class="btn btn-primary" id="btn-topic-block-final">Тест блока ${block.number} ${icon('arrowRight', 15)}</button>`
               : ''}
         </div>
+        <div class="grid-2" style="margin-top:2px">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-topic-open-drawer-bottom">${icon('menu', 14)} Все блоки и темы</button>
+          ${nextBlock
+            ? `<button type="button" class="btn btn-outline btn-sm" id="btn-topic-next-block">${block0Locked ? 'Итоговый тест Блока 0 →' : `К Блоку ${nextBlock.number} →`}</button>`
+            : '<span></span>'}
+        </div>
       </section>
     </div>
   `;
@@ -454,6 +555,13 @@ function renderTopicDetail(container, topic, ctx) {
       togglePyBtn.innerHTML = hidePinyin ? `${icon('eyeOff', 14)} Показать Pinyin` : `${icon('eye', 14)} Скрыть Pinyin`;
     });
   }
+
+  container.querySelectorAll('[data-syll-play]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.syllPlay;
+      if (k) playSyllable(k, state.speed);
+    });
+  });
 
   container.querySelectorAll('[data-ex-say]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -599,6 +707,21 @@ function renderTopicDetail(container, topic, ctx) {
 
   const finalBtn = container.querySelector('#btn-topic-block-final');
   if (finalBtn && block) finalBtn.addEventListener('click', () => setActiveBlockTest(block.id));
+
+  const drawerBottomBtn = container.querySelector('#btn-topic-open-drawer-bottom');
+  if (drawerBottomBtn && openDrawer) drawerBottomBtn.addEventListener('click', () => openDrawer());
+
+  const nextBlockBtn = container.querySelector('#btn-topic-next-block');
+  if (nextBlockBtn && nextBlock) {
+    nextBlockBtn.addEventListener('click', () => {
+      if (block0Locked) {
+        setActiveBlockTest('block-0');
+        return;
+      }
+      const nbTopic = TOPICS.find((t) => t.blockId === nextBlock.id);
+      if (nbTopic) setActiveLesson(nbTopic.id);
+    });
+  }
 
   // Делегированная озвучка всех встроенных китайских кнопок [data-speak-text] внутри темы (за исключением отдельно привязанных в exercises/quiz выше — исключаем дубли через один обработчик!)
   container.querySelectorAll('[data-speak-text]').forEach((btn) => {
@@ -904,6 +1027,36 @@ function mountSpecialTopicWidgets(mount, topic, cleanups, state) {
           }).join('')}
         </div>
       `;
+    } else if (wType === 'syllable-builder') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <div class="row-between">
+          <strong>Тренажёр: составление слогов (инициаль + финаль)</strong>
+          <span class="tag tag-primary">Практика Pinyin</span>
+        </div>
+        <div id="w-syll-builder"></div>
+      `;
+      mountSyllableBuilder(slot.querySelector('#w-syll-builder'), { getSpeed: () => state.speed });
+    } else if (wType === 'random-syllables') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <div class="row-between">
+          <strong>Тренажёр: чтение случайно сгенерированных слогов</strong>
+          <span class="tag">Самопроверка</span>
+        </div>
+        <div id="w-rand-syll"></div>
+      `;
+      mountRandomSyllables(slot.querySelector('#w-rand-syll'), { getSpeed: () => state.speed });
+    } else if (wType === 'reading-drills') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <div class="row-between">
+          <strong>Тренажёр: чтение слогов, слов и коротких предложений</strong>
+          <span class="tag tag-jade">От простого к фразам</span>
+        </div>
+        <div id="w-read-drills"></div>
+      `;
+      mountReadingDrills(slot.querySelector('#w-read-drills'), { getSpeed: () => state.speed });
     }
   });
 }

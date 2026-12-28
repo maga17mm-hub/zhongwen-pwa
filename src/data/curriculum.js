@@ -5,6 +5,7 @@
 // 4. 永字八法 (8 базовых черт) и 笔顺规则 (6 правил порядка черт)
 // 5. Стандарт HSK 1–6 / GF 0025-2021 (HSK 3.0)
 
+import { BLOCK_0_META, BLOCK_0_TOPICS, BLOCK_0_FINAL_TEST, PINYIN_BUILDER_INITIALS, PINYIN_BUILDER_FINALS, VALID_COMBINATIONS, RANDOM_SYLLABLE_BANK, READING_PROGRESSIVE_DRILLS } from './block0.js';
 import { BLOCK_1_META, BLOCK_2_META, BLOCK_1_TOPICS, BLOCK_2_TOPICS } from './blocks1to2.js';
 import { BLOCK_3_META, BLOCK_4_META, BLOCK_3_TOPICS, BLOCK_4_TOPICS } from './blocks3to4.js';
 import { BLOCK_5_META, BLOCK_6_META, BLOCK_5_TOPICS, BLOCK_6_TOPICS } from './blocks5to6.js';
@@ -731,7 +732,10 @@ export const SENTENCE_BUILDERS = [
   }
 ];
 
+export { PINYIN_BUILDER_INITIALS, PINYIN_BUILDER_FINALS, VALID_COMBINATIONS, RANDOM_SYLLABLE_BANK, READING_PROGRESSIVE_DRILLS };
+
 export const BLOCKS = [
+  BLOCK_0_META,
   BLOCK_1_META,
   BLOCK_2_META,
   BLOCK_3_META,
@@ -743,6 +747,7 @@ export const BLOCKS = [
 ];
 
 export const TOPICS = [
+  ...BLOCK_0_TOPICS,
   ...BLOCK_1_TOPICS,
   ...BLOCK_2_TOPICS,
   ...BLOCK_3_TOPICS,
@@ -798,6 +803,7 @@ function buildBlockFinalTest(blockMeta) {
   };
 }
 
-export const BLOCK_FINAL_TESTS = Object.fromEntries(
-  BLOCKS.map((b) => [b.id, buildBlockFinalTest(b)])
-);
+export const BLOCK_FINAL_TESTS = {
+  'block-0': BLOCK_0_FINAL_TEST,
+  ...Object.fromEntries(BLOCKS.filter((b) => b.id !== 'block-0').map((b) => [b.id, buildBlockFinalTest(b)]))
+};
