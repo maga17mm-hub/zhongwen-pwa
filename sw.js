@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zhongwen-pwa-v9';
+const CACHE_NAME = 'zhongwen-pwa-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,8 @@ const ASSETS = [
   './src/data/blocks3to4.js',
   './src/data/blocks5to6.js',
   './src/data/blocks7to8.js',
+  './src/data/audioManifest.js',
+  './src/data/syllabKeys.js',
   './src/components/lessonView.js',
   './src/components/quizView.js',
   './src/components/notebookView.js',

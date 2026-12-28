@@ -1,11 +1,12 @@
-import { loadState, saveState, getDueSrsWords } from './storage.js';
-import { getTopicById } from './data/curriculum.js';
+import { loadState, saveState, getDueSrsWords, getProgramStats } from './storage.js';
+import { BLOCKS, TOPICS, getTopicById, getTopicsForBlock } from './data/curriculum.js';
 import { renderPathView } from './components/lessonView.js';
 import { renderQuizView } from './components/quizView.js';
 import { renderNotebookView } from './components/notebookView.js';
 import { renderProfileView } from './components/profileView.js';
+import { icon } from './icons.js';
 
-const APP_VERSION = '2.9';
+const APP_VERSION = '2.10';
 const SITE_URL = 'https://maga17mm-hub.github.io/zhongwen-pwa/';
 
 let state = loadState();
@@ -15,6 +16,7 @@ let activeLessonId = null; // active topicId
 let activeBlockTestId = null; // active blockId for Final Block Test
 let activeQuizMode = null;
 let deferredInstallPrompt = null;
+let expandedDrawerBlockId = null;
 
 const mainEl = document.getElementById('main-content');
 const speedBtn = document.getElementById('btn-speed-toggle');
@@ -24,6 +26,21 @@ const installBanner = document.getElementById('install-banner');
 const installBtn = document.getElementById('btn-install-pwa');
 const installCloseBtn = document.getElementById('btn-dismiss-install');
 const toastContainer = document.getElementById('toast-container');
+
+const drawerBtn = document.getElementById('btn-nav-drawer');
+const drawerCloseBtn = document.getElementById('btn-close-drawer');
+const drawerBackdrop = document.getElementById('drawer-backdrop');
+const drawerEl = document.getElementById('blocks-drawer');
+const drawerTreeEl = document.getElementById('drawer-tree');
+const drawerProgressLabel = document.getElementById('drawer-progress-label');
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function showToast(text) {
   const el = document.createElement('div');
@@ -47,6 +64,141 @@ function refreshChrome() {
     }
   }
 }
+
+function renderDrawerTree() {
+  if (!drawerTreeEl) return;
+  const stats = getProgramStats(state, BLOCKS, TOPICS);
+  const completedSet = new Set(state.completedTopics || []);
+  const strict = Boolean(state.settings?.strictProgression);
+
+  if (drawerProgressLabel) {
+    drawerProgressLabel.textContent = `${stats.completedTopicsCount}/${stats.totalTopics} тем · ${stats.programPct}%`;
+  }
+
+  drawerTreeEl.innerHTML = BLOCKS.map((block) => {
+    const bp = stats.blockProgress.find((b) => b.blockId === block.id) || {
+      completedCount: 0,
+      totalTopics: 0,
+      pct: 0
+    };
+    const isExpanded = expandedDrawerBlockId === block.id;
+
+    return `
+      <div class="drawer-block-item ${isExpanded ? 'expanded' : ''}">
+        <button type="button" class="drawer-block-trigger" data-drawer-block="${block.id}" aria-expanded="${isExpanded ? 'true' : 'false'}">
+          <div class="stack-sm" style="gap:2px; min-width:0; flex:1">
+            <div class="row" style="gap:6px">
+              <span class="block-num-badge" style="min-width:58px; font-size:10px">БЛОК ${block.number}</span>
+              <span class="small muted">${bp.completedCount}/${bp.totalTopics} тем</span>
+            </div>
+            <strong style="font-size:13px; line-height:1.3">${escapeHtml(block.title)}</strong>
+          </div>
+          <span class="drawer-chevron">${icon('chevronDown', 16)}</span>
+        </button>
+
+        <div class="drawer-sublist">
+          ${block.sections.map((section) => {
+            const secTopics = section.topicIds.map((tid) => getTopicById(tid)).filter(Boolean);
+            return `
+              <div class="drawer-section-label">${escapeHtml(section.title)}</div>
+              ${secTopics.map((topic) => {
+                const idx = TOPICS.findIndex((t) => t.id === topic.id);
+                const prevTopic = idx > 0 ? TOPICS[idx - 1] : null;
+                const isDone = completedSet.has(topic.id);
+                const isActive = activeLessonId === topic.id;
+                const isLocked = strict && !isDone && prevTopic && !completedSet.has(prevTopic.id);
+
+                return `
+                  <button type="button" class="drawer-topic-btn ${isActive ? 'active' : ''}" data-drawer-topic="${topic.id}" data-locked="${isLocked ? '1' : '0'}" ${isLocked ? 'style="opacity:0.55"' : ''}>
+                    <span style="min-width:0; overflow:hidden; text-overflow:ellipsis">
+                      <b>${escapeHtml(topic.number)}</b> ${escapeHtml(topic.title)}
+                    </span>
+                    <span style="flex-shrink:0; color:${isDone ? 'var(--jade)' : 'var(--ink-muted)'}">
+                      ${isLocked ? icon('lock', 12) : isDone ? icon('check', 13) : ''}
+                    </span>
+                  </button>
+                `;
+              }).join('')}
+            `;
+          }).join('')}
+          <div class="grid-2" style="margin-top:6px">
+            <button type="button" class="btn btn-outline btn-sm" data-drawer-open-block="${block.id}">Весь блок ${block.number}</button>
+            <button type="button" class="btn btn-primary btn-sm" data-drawer-final="${block.id}">Итоговый тест</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  drawerTreeEl.querySelectorAll('[data-drawer-block]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bid = btn.dataset.drawerBlock;
+      expandedDrawerBlockId = expandedDrawerBlockId === bid ? null : bid;
+      renderDrawerTree();
+    });
+  });
+
+  drawerTreeEl.querySelectorAll('[data-drawer-topic]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.locked === '1') {
+        showToast('Включён строгий порядок: сначала завершите тест предыдущей темы');
+        return;
+      }
+      const tid = btn.dataset.drawerTopic;
+      closeDrawer();
+      openTopicFromAnywhere(tid);
+    });
+  });
+
+  drawerTreeEl.querySelectorAll('[data-drawer-open-block]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bid = btn.dataset.drawerOpenBlock;
+      closeDrawer();
+      openBlockAndScroll(bid);
+    });
+  });
+
+  drawerTreeEl.querySelectorAll('[data-drawer-final]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bid = btn.dataset.drawerFinal;
+      closeDrawer();
+      currentTab = 'path';
+      document.querySelectorAll('.nav-item').forEach((nb) => {
+        nb.classList.toggle('active', nb.dataset.tab === 'path');
+      });
+      setActiveBlockTest(bid);
+    });
+  });
+}
+
+function openDrawer() {
+  if (!drawerEl || !drawerBackdrop) return;
+  renderDrawerTree();
+  drawerBackdrop.classList.add('open');
+  drawerEl.classList.add('open');
+  drawerBackdrop.setAttribute('aria-hidden', 'false');
+  drawerEl.setAttribute('aria-hidden', 'false');
+  if (drawerBtn) drawerBtn.setAttribute('aria-expanded', 'true');
+}
+
+function closeDrawer() {
+  if (!drawerEl || !drawerBackdrop) return;
+  drawerBackdrop.classList.remove('open');
+  drawerEl.classList.remove('open');
+  drawerBackdrop.setAttribute('aria-hidden', 'true');
+  drawerEl.setAttribute('aria-hidden', 'true');
+  if (drawerBtn) drawerBtn.setAttribute('aria-expanded', 'false');
+}
+
+if (drawerBtn) drawerBtn.addEventListener('click', () => {
+  if (drawerEl?.classList.contains('open')) closeDrawer();
+  else openDrawer();
+});
+if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', closeDrawer);
+if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && drawerEl?.classList.contains('open')) closeDrawer();
+});
 
 function setTab(tab) {
   const sameTab = currentTab === tab;
@@ -148,6 +300,8 @@ function renderCurrentView() {
     setActiveQuizMode,
     openBlockAndScroll,
     openTopicFromAnywhere,
+    openDrawer,
+    closeDrawer,
     setState,
     showToast,
     refreshChrome,
@@ -213,7 +367,6 @@ async function updateAppFromSettings(onStatus) {
   if (onStatus) onStatus('Проверяем обновления на сервере...');
 
   try {
-    // 1. Обновляем регистрацию Service Worker
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration('./');
       if (reg) {
@@ -224,7 +377,6 @@ async function updateAppFromSettings(onStatus) {
       }
     }
 
-    // 2. Очищаем кэш кода (HTML/CSS/JS), сохраняя локальные аудиофайлы и весь прогресс (localStorage)
     if (typeof caches !== 'undefined') {
       const cacheNames = await caches.keys();
       await Promise.all(
@@ -240,7 +392,6 @@ async function updateAppFromSettings(onStatus) {
       );
     }
 
-    // 3. Принудительно подтягиваем свежий sw.js без HTTP-кэша
     await fetch(`./sw.js?v=${Date.now()}`, { cache: 'no-store' }).catch(() => {});
 
     if (onStatus) onStatus('Применяем свежую версию...');

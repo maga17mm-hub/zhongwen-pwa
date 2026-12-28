@@ -1,7 +1,10 @@
-// Живой звуковой движок на реальных записях носителей китайского языка:
-// - Слоги (89 базовых слогов и тонов): hugolpz/audio-cmn (CC-BY-SA) + davinfifield (Public Domain)
-// - Слова HSK 1 (68 слов и иероглифов): hugolpz/audio-cmn (CC-BY-SA)
-// - Без каких-либо синтезаторных «сирен» или гудков!
+// Живой звуковой движок на реальных записях путунхуа:
+// - 109 слогов и тонов в ./audio/syllabs/*.mp3
+// - 68 базовых слов HSK 1 в ./audio/words/*.mp3
+// - 806 фраз, примеров, таблиц и диалогов всех 8 блоков в ./audio/phrases/*.mp3
+
+import { PHRASE_AUDIO_MANIFEST } from './data/audioManifest.js';
+import { EXTRA_SYLLAB_KEYS } from './data/syllabKeys.js';
 
 const SYLLAB_SET = new Set([
   'bo1', 'po1', 'mo1', 'fo1', 'de1', 'te1', 'ne1', 'le1', 'ge1', 'ke1', 'he1',
@@ -12,7 +15,8 @@ const SYLLAB_SET = new Set([
   'yin1', 'ying1', 'ting1', 'zhong1',
   'pa1', 'shan1', 'xian1', 'lu4', 'lv4',
   'ma2', 'ma3', 'ma4', 'ma5', 'ba2', 'ba3', 'ba4', 'shi2', 'shi3', 'shi4',
-  'ni2', 'bu2', 'bu4', 'yi2', 'yi4', 'ge4', 'er2', 'na3', 'li3', 'ming2', 'na4', 'de5'
+  'ni2', 'bu2', 'bu4', 'yi2', 'yi4', 'ge4', 'er2', 'na3', 'li3', 'ming2', 'na4', 'de5',
+  ...EXTRA_SYLLAB_KEYS
 ]);
 
 const WORD_SET = new Set([
@@ -24,7 +28,6 @@ const WORD_SET = new Set([
   '茶', '咖啡', '朋友', '学生'
 ]);
 
-// Точное сопоставление составных слов, сандхи и учебных фраз к реальным записям
 const PHRASE_MAP = {
   '你好': ['syll:ni2', 'syll:hao3'],
   '中国': ['syll:zhong1', 'syll:guo2'],
@@ -42,14 +45,7 @@ const PHRASE_MAP = {
   '我不是学生': ['word:我', 'syll:bu2', 'word:是', 'word:学生'],
   '他是我的朋友': ['word:他', 'word:是', 'word:我', 'word:的', 'word:朋友'],
   '我想喝水': ['word:我', 'word:想', 'word:喝', 'word:水'],
-  '你叫什么': ['word:你', 'word:叫', 'word:什么'],
-  '你好你叫什么': ['syll:ni2', 'syll:hao3', 'word:你', 'word:叫', 'word:什么'],
-  '你好我叫李明你是老师吗': ['syll:ni2', 'syll:hao3', 'word:我', 'word:叫', 'syll:li3', 'syll:ming2', 'word:你', 'word:是', 'word:老师', 'word:吗'],
-  '我不是老师我是学生': ['word:我', 'syll:bu2', 'word:是', 'word:老师', 'word:我', 'word:是', 'word:学生'],
-  '你想喝什么喝茶吗': ['word:你', 'word:想', 'word:喝', 'word:什么', 'word:喝', 'word:茶', 'word:吗'],
-  '我不喝茶我想喝水谢谢': ['word:我', 'word:不', 'word:喝', 'word:茶', 'word:我', 'word:想', 'word:喝', 'word:水', 'word:谢谢'],
-  '他是我朋友他是中国人': ['word:他', 'word:是', 'word:我', 'word:朋友', 'word:他', 'word:是', 'syll:zhong1', 'syll:guo2', 'word:人'],
-  '我有三个中国朋友': ['word:我', 'word:有', 'word:三', 'word:个', 'syll:zhong1', 'syll:guo2', 'word:朋友']
+  '你叫什么': ['word:你', 'word:叫', 'word:什么']
 };
 
 const PINYIN_DIACRITIC_MAP = {
@@ -65,6 +61,7 @@ let audioCtx = null;
 const bufferCache = new Map();
 let activeSources = [];
 let activeHtmlAudio = null;
+let activeTimers = [];
 let playSerial = 0;
 
 function getAudioContext() {
@@ -80,6 +77,8 @@ function getAudioContext() {
 
 export function stopAllAudio() {
   playSerial += 1;
+  activeTimers.forEach((id) => clearTimeout(id));
+  activeTimers = [];
   activeSources.forEach((src) => {
     try { src.stop(); } catch (_) {}
   });
@@ -116,7 +115,7 @@ export function getAudioStatus() {
   const hasSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const voice = hasSpeech ? findChineseVoice() : null;
   return {
-    bundledCount: SYLLAB_SET.size + WORD_SET.size,
+    bundledCount: SYLLAB_SET.size + WORD_SET.size + Object.keys(PHRASE_AUDIO_MANIFEST).length,
     hasSpeech,
     hasZhVoice: Boolean(voice),
     voiceName: voice ? `${voice.name} (${voice.lang})` : null
@@ -157,67 +156,96 @@ function normalizePinyinToKey(py) {
 
 function keyToUrl(key) {
   if (key.startsWith('syll:')) {
-    const id = key.slice(5);
-    return `./audio/syllabs/${encodeURIComponent(id)}.mp3`;
+    return `./audio/syllabs/${encodeURIComponent(key.slice(5))}.mp3`;
   }
   if (key.startsWith('word:')) {
-    const w = key.slice(5);
-    return `./audio/words/${encodeURIComponent(w)}.mp3`;
+    return `./audio/words/${encodeURIComponent(key.slice(5))}.mp3`;
+  }
+  if (key.startsWith('phrase:')) {
+    return `./audio/phrases/${encodeURIComponent(key.slice(7))}.mp3`;
   }
   return null;
 }
 
-function resolveTokens(input) {
-  if (!input) return [];
-  const raw = String(input).trim();
+function lookupCleanCjkKey(clean) {
+  if (!clean) return null;
+  if (WORD_SET.has(clean)) return [`word:${clean}`];
+  if (PHRASE_AUDIO_MANIFEST[clean]) return [`phrase:${PHRASE_AUDIO_MANIFEST[clean]}`];
+  if (PHRASE_MAP[clean]) return [...PHRASE_MAP[clean]];
+  return null;
+}
 
-  // Прямой ключ вида syll:bo1 или word:茶
-  if (raw.startsWith('syll:') || raw.startsWith('word:')) {
+function resolveSegment(seg) {
+  const raw = String(seg || '').trim();
+  if (!raw) return [];
+
+  if (raw.startsWith('syll:') || raw.startsWith('word:') || raw.startsWith('phrase:')) {
     return [raw];
   }
 
-  // Чистый слог пиньиня вроде "bo1" или "mā"
+  // Одиночный слог Pinyin (например "bo1", "mā", "lǜ")
   if (/^[a-zA-Zāáǎàōóǒòēéěèīíǐìūúǔùǖǘǚǜü]+[1-5]?$/.test(raw)) {
     const key = normalizePinyinToKey(raw);
     if (key && SYLLAB_SET.has(key)) return [`syll:${key}`];
   }
 
-  // Точное слово в словаре записей
-  if (WORD_SET.has(raw)) {
-    return [`word:${raw}`];
+  const stripped = raw.replace(/\([^)]*\)/g, '').replace(/（[^）]*）/g, '').trim();
+  const direct = lookupCleanCjkKey(stripped);
+  if (direct) return direct;
+
+  const clean = stripped.replace(/[！!？?。.,，、：；“”"'（）()—…·\/\s\-—]/g, '');
+  const exactClean = lookupCleanCjkKey(clean);
+  if (exactClean) return exactClean;
+
+  // Если в тексте нет иероглифов, пробуем разобрать короткую цепочку слогов Pinyin
+  if (!/[\u4e00-\u9fff]/.test(stripped)) {
+    return resolvePinyinPhraseTokens(stripped);
   }
 
-  // Очистка пунктуации и поиск фразы
-  const clean = raw.replace(/[！!？?。.,，、：；“”"'（）()—…·\/\s]/g, '');
-  if (PHRASE_MAP[clean]) {
-    return PHRASE_MAP[clean];
-  }
-  if (WORD_SET.has(clean)) {
-    return [`word:${clean}`];
-  }
-
-  // Попытка жадной разбивки на известные слова и иероглифы (2 символа -> 1 символ)
+  // Жадная разбивка по длине 4 -> 3 -> 2 -> 1 иероглифу
   const seq = [];
   let i = 0;
   while (i < clean.length) {
-    const two = clean.slice(i, i + 2);
-    if (two.length === 2 && PHRASE_MAP[two]) {
-      seq.push(...PHRASE_MAP[two]);
-      i += 2;
-    } else if (two.length === 2 && WORD_SET.has(two)) {
-      seq.push(`word:${two}`);
-      i += 2;
-    } else {
-      const one = clean[i];
-      if (WORD_SET.has(one)) {
-        seq.push(`word:${one}`);
-        i += 1;
-      } else {
-        return []; // есть неизвестные иероглифы — передадим в zh-CN TTS или pinyin fallback
+    let matched = false;
+    for (let len = 4; len >= 1; len--) {
+      if (i + len > clean.length) continue;
+      const chunk = clean.slice(i, i + len);
+      const hit = lookupCleanCjkKey(chunk);
+      if (hit) {
+        seq.push(...hit);
+        i += len;
+        matched = true;
+        break;
       }
+    }
+    if (!matched) {
+      return [];
     }
   }
   return seq;
+}
+
+function resolveTokens(input) {
+  if (!input) return [];
+  const raw = String(input).trim();
+  if (raw.startsWith('syll:') || raw.startsWith('word:') || raw.startsWith('phrase:')) {
+    return [raw];
+  }
+
+  // Контрастные пары через "/" или " vs " проигрываем по очереди с короткой паузой
+  const parts = raw.split(/\s*(?:\/|\bvs\b)\s*/).filter(Boolean);
+  if (parts.length > 1) {
+    const all = [];
+    for (let idx = 0; idx < parts.length; idx++) {
+      const sub = resolveSegment(parts[idx]);
+      if (sub.length === 0) return [];
+      if (idx > 0) all.push('pause:280');
+      all.push(...sub);
+    }
+    return all;
+  }
+
+  return resolveSegment(raw);
 }
 
 function resolvePinyinPhraseTokens(pyStr) {
@@ -226,7 +254,7 @@ function resolvePinyinPhraseTokens(pyStr) {
     .trim()
     .split(/[\s—·,，.。!！?？:：;；"'()（）\/]+/)
     .filter(Boolean);
-  if (parts.length === 0 || parts.length > 6) return [];
+  if (parts.length === 0 || parts.length > 8) return [];
   const keys = [];
   for (const part of parts) {
     const key = normalizePinyinToKey(part);
@@ -252,17 +280,16 @@ async function loadBuffer(url) {
   }
 }
 
-function getTrimBounds(buffer, threshold = 0.014) {
+function getTrimBounds(buffer, threshold = 0.012) {
   const data = buffer.getChannelData(0);
   const sr = buffer.sampleRate;
   let start = 0;
   let end = data.length - 1;
   while (start < data.length && Math.abs(data[start]) < threshold) start++;
   while (end > start && Math.abs(data[end]) < threshold) end--;
-  // Небольшой мягкий запас
   start = Math.max(0, start - Math.floor(sr * 0.015));
-  end = Math.min(data.length, end + Math.floor(sr * 0.035));
-  const dur = Math.max(0.08, (end - start) / sr);
+  end = Math.min(data.length, end + Math.floor(sr * 0.04));
+  const dur = Math.max(0.1, (end - start) / sr);
   return { offset: start / sr, duration: dur };
 }
 
@@ -270,14 +297,24 @@ async function playSequenceWebAudio(keys, speed, mySerial) {
   const ctx = getAudioContext();
   if (!ctx) return false;
 
-  const buffers = await Promise.all(keys.map((k) => loadBuffer(keyToUrl(k))));
+  const uniqueUrls = [...new Set(keys.filter((k) => !k.startsWith('pause:')).map(keyToUrl))];
+  if (uniqueUrls.some((u) => !u)) return false;
+
+  const loaded = await Promise.all(uniqueUrls.map((u) => loadBuffer(u).then((b) => [u, b])));
   if (mySerial !== playSerial) return true;
-  if (buffers.some((b) => !b)) return false;
+
+  const bufMap = new Map(loaded);
+  if ([...bufMap.values()].some((b) => !b)) return false;
 
   const rate = speed < 0.9 ? 0.74 : 1.0;
   let cursor = ctx.currentTime + 0.02;
 
-  buffers.forEach((buf) => {
+  keys.forEach((k) => {
+    if (k.startsWith('pause:')) {
+      cursor += (Number(k.slice(6)) || 260) / 1000;
+      return;
+    }
+    const buf = bufMap.get(keyToUrl(k));
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
@@ -285,7 +322,7 @@ async function playSequenceWebAudio(keys, speed, mySerial) {
     src.connect(ctx.destination);
     src.start(cursor, offset, duration);
     activeSources.push(src);
-    cursor += (duration / rate) + 0.035;
+    cursor += (duration / rate) + 0.04;
   });
 
   return true;
@@ -297,7 +334,13 @@ function playSequenceHtmlAudio(keys, speed, mySerial) {
 
   const next = () => {
     if (mySerial !== playSerial || idx >= keys.length) return;
-    const url = keyToUrl(keys[idx++]);
+    const k = keys[idx++];
+    if (k.startsWith('pause:')) {
+      const tid = setTimeout(next, Number(k.slice(6)) || 260);
+      activeTimers.push(tid);
+      return;
+    }
+    const url = keyToUrl(k);
     if (!url) return next();
     const audio = new Audio(url);
     audio.playbackRate = rate;
@@ -309,12 +352,10 @@ function playSequenceHtmlAudio(keys, speed, mySerial) {
   next();
 }
 
-// Проигрывает конкретный слог из базы (например "ma1", "bo1")
 export async function playSyllable(syllKey, speed = 1.0) {
   return speakChinese(`syll:${syllKey}`, { speed });
 }
 
-// Основная функция воспроизведения: ТОЛЬКО живая речь носителей (без сирен/осцилляторов!)
 export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null } = {}) {
   stopAllAudio();
   const mySerial = playSerial;
@@ -328,7 +369,6 @@ export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null }
     return { mode: 'native-mp3', count: tokens.length };
   }
 
-  // Для длинных фраз и новых слов используем системный голос zh-CN, если он установлен
   const zhVoice = findChineseVoice();
   if (zhVoice && textOrKey) {
     try {
@@ -341,7 +381,6 @@ export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null }
     } catch (_) {}
   }
 
-  // Запасной вариант по подсказке Pinyin (если короткая фраза из базы слогов)
   if (pinyinHint) {
     let pyTokens = resolveTokens(pinyinHint);
     if (pyTokens.length === 0) pyTokens = resolvePinyinPhraseTokens(pinyinHint);
@@ -352,6 +391,19 @@ export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null }
       }
       return { mode: 'native-mp3', count: pyTokens.length };
     }
+  }
+
+  // Для произвольных новых слов пользователя, если нет офлайн-записи и голоса ОС, озвучиваем через поток zh-CN
+  if (typeof navigator !== 'undefined' && navigator.onLine && textOrKey && /[\u4e00-\u9fff]/.test(String(textOrKey))) {
+    try {
+      const cleanTxt = String(textOrKey).replace(/\s+/g, '');
+      const url = `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=zh-CN&q=${encodeURIComponent(cleanTxt)}`;
+      const audio = new Audio(url);
+      audio.playbackRate = speed < 0.9 ? 0.74 : 1.0;
+      activeHtmlAudio = audio;
+      await audio.play();
+      return { mode: 'online-zh' };
+    } catch (_) {}
   }
 
   return { mode: 'unavailable' };

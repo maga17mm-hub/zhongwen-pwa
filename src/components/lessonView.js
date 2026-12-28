@@ -41,6 +41,18 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function extractCjkAudioText(raw) {
+  if (!raw) return '';
+  const cleaned = String(raw)
+    .replace(/\([^)]*\)/g, '')
+    .replace(/（[^）]*）/g, '');
+  const parts = cleaned
+    .split(/\s*(?:\/|\bvs\b|,|—)\s*/)
+    .map((p) => (p.match(/[\u4e00-\u9fff][\u4e00-\u9fff，。！？、：；“”‘’……\s]{0,280}/)?.[0] || '').trim())
+    .filter(Boolean);
+  return parts.join(' / ');
+}
+
 function statusBadgeHtml(status) {
   if (status === 'завершён') {
     return `<span class="status-badge status-done">${icon('check', 12)} Завершён</span>`;
@@ -87,12 +99,20 @@ export function renderPathView(container, ctx) {
   renderBlocksOverview(container, ctx);
 }
 
-// УРОВЕНЬ 1: Обзор 8 блоков программы
+// УРОВЕНЬ 1: Компактный главный экран (все 8 блоков вынесены в левую выдвижную навигацию)
 function renderBlocksOverview(container, ctx) {
-  const { state, setActiveBlock, setActiveLesson } = ctx;
+  const { state, setActiveBlock, setActiveLesson, openDrawer } = ctx;
   const stats = getProgramStats(state, BLOCKS, TOPICS);
-  const nextTopic = stats.nextRecommendedTopic;
-  const nextBlock = nextTopic ? getBlockById(nextTopic.blockId) : BLOCKS[0];
+  const nextTopic = stats.nextRecommendedTopic || TOPICS[0];
+  const currentBlock = getBlockById(state.lastBlockId) || (nextTopic ? getBlockById(nextTopic.blockId) : BLOCKS[0]) || BLOCKS[0];
+  const bp = stats.blockProgress.find((b) => b.blockId === currentBlock.id) || {
+    completedCount: 0,
+    totalTopics: 0,
+    pct: 0,
+    status: 'не начат'
+  };
+  const currentTopics = getTopicsForBlock(currentBlock.id);
+  const strict = Boolean(state.settings?.strictProgression);
 
   container.innerHTML = `
     <div class="stack">
@@ -103,7 +123,7 @@ function renderBlocksOverview(container, ctx) {
         </div>
         <h2>Систематический курс китайского с нуля</h2>
         <p class="muted">
-          От постановки звуков Pinyin и 4 тонов до чтения, грамматики и продвинутых идиом. Выберите блок ниже, чтобы увидеть разделы и темы.
+          От звуков Pinyin и тонов до свободной речи. Все 8 блоков всегда под рукой в выдвижном меню слева.
         </p>
         <div class="progress-track">
           <div class="progress-fill" style="width:${stats.programPct}%"></div>
@@ -112,68 +132,67 @@ function renderBlocksOverview(container, ctx) {
           <button type="button" class="btn btn-primary" id="btn-continue-topic">
             ${nextTopic ? `Продолжить: ${nextTopic.number}` : 'Начать обучение'} ${icon('arrowRight', 15)}
           </button>
-          <button type="button" class="btn btn-outline" id="btn-open-rec-block">
-            Блок ${nextBlock ? nextBlock.number : 1}
+          <button type="button" class="btn btn-outline" id="btn-open-drawer-home">
+            ${icon('menu', 15)} Все 8 блоков
           </button>
         </div>
       </div>
 
-      <div class="row-between" style="padding: 2px 2px">
-        <strong style="font-size:16px">Образовательные блоки (1–8)</strong>
-        <span class="small muted">${stats.wordsCount} слов в словаре</span>
-      </div>
-
-      <div class="stack">
-        ${BLOCKS.map((block) => {
-          const bp = stats.blockProgress.find((b) => b.blockId === block.id) || {
-            completedCount: 0,
-            totalTopics: 0,
-            pct: 0,
-            status: 'не начат',
-            finalPassed: false
-          };
-          return `
-            <div class="card block-card" data-open-block="${block.id}" role="button" tabindex="0">
-              <div class="row-between">
-                <span class="block-num-badge">БЛОК ${block.number}</span>
-                ${statusBadgeHtml(bp.status)}
-              </div>
-              <div class="stack-sm" style="gap:4px">
-                <strong style="font-size:16px">${escapeHtml(block.title)}</strong>
-                <div class="small muted">${escapeHtml(block.level)}</div>
-                <p class="small muted" style="margin:2px 0 0">${escapeHtml(block.goal)}</p>
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill" style="width:${bp.pct}%"></div>
-              </div>
-              <div class="row-between small">
-                <span class="muted">${bp.completedCount} из ${bp.totalTopics} тем · ${bp.pct}%</span>
-                <span style="font-weight:600; color:var(--ink)">Выбрать тему ${icon('arrowRight', 13)}</span>
-              </div>
-            </div>
-          `;
-        }).join('')}
+      <div class="card stack">
+        <div class="row-between">
+          <span class="block-num-badge">ТЕКУЩИЙ · БЛОК ${currentBlock.number}</span>
+          ${statusBadgeHtml(bp.status)}
+        </div>
+        <div class="stack-sm" style="gap:3px">
+          <strong style="font-size:16px">${escapeHtml(currentBlock.title)}</strong>
+          <span class="small muted">${bp.completedCount} из ${bp.totalTopics} тем · ${bp.pct}%</span>
+        </div>
+        <div class="stack-sm">
+          ${currentTopics.map((topic) => {
+            const idx = TOPICS.findIndex((t) => t.id === topic.id);
+            const prevTopic = idx > 0 ? TOPICS[idx - 1] : null;
+            const isDone = state.completedTopics.includes(topic.id);
+            const isLocked = strict && !isDone && prevTopic && !state.completedTopics.includes(prevTopic.id);
+            return `
+              <button type="button" class="topic-row ${isLocked ? 'topic-locked' : ''}" data-home-topic="${topic.id}" data-locked="${isLocked ? '1' : '0'}">
+                <div class="row" style="gap:10px; min-width:0">
+                  <span class="topic-num-pill">${escapeHtml(topic.number)}</span>
+                  <strong style="font-size:13px">${escapeHtml(topic.title)}</strong>
+                </div>
+                <div style="flex-shrink:0">
+                  ${isLocked ? icon('lock', 13) : isDone ? `<span class="status-badge status-done">${icon('check', 12)}</span>` : icon('arrowRight', 14)}
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-open-rec-block">
+          Открыть весь Блок ${currentBlock.number} и итоговый тест →
+        </button>
       </div>
     </div>
   `;
 
   container.querySelector('#btn-continue-topic').addEventListener('click', () => {
     if (nextTopic) setActiveLesson(nextTopic.id);
-    else setActiveBlock(BLOCKS[0].id);
+    else setActiveBlock(currentBlock.id);
+  });
+
+  container.querySelector('#btn-open-drawer-home').addEventListener('click', () => {
+    if (openDrawer) openDrawer();
   });
 
   container.querySelector('#btn-open-rec-block').addEventListener('click', () => {
-    setActiveBlock(nextBlock ? nextBlock.id : BLOCKS[0].id);
+    setActiveBlock(currentBlock.id);
   });
 
-  container.querySelectorAll('[data-open-block]').forEach((card) => {
-    const open = () => setActiveBlock(card.dataset.openBlock);
-    card.addEventListener('click', open);
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        open();
+  container.querySelectorAll('[data-home-topic]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.locked === '1') {
+        ctx.showToast('Включён строгий порядок: сначала завершите тест предыдущей темы');
+        return;
       }
+      setActiveLesson(btn.dataset.homeTopic);
     });
   });
 }
@@ -538,10 +557,10 @@ function renderTopicDetail(container, topic, ctx) {
                 ${(ex.breakdown || []).length ? `
                   <div class="breakdown-chips">
                     ${ex.breakdown.map((b) => `
-                      <span class="breakdown-chip">
-                        <b>${escapeHtml(b.hanzi)}</b>
+                      <button type="button" class="breakdown-chip" style="cursor:pointer; font-family:inherit; color:var(--ink)" data-speak-text="${escapeHtml(b.hanzi)}" data-speak-py="${escapeHtml(b.py || '')}" title="Прослушать">
+                        ${icon('volume', 11)} <b>${escapeHtml(b.hanzi)}</b>
                         <span class="topic-py-inline"> (${escapeHtml(b.py)})</span> — ${escapeHtml(b.ru)}
-                      </span>
+                      </button>
                     `).join('')}
                   </div>
                 ` : ''}
@@ -561,12 +580,18 @@ function renderTopicDetail(container, topic, ctx) {
               <div class="topic-table-wrap">
                 <table class="topic-table">
                   <thead>
-                    <tr>${tbl.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>
+                    <tr>${tbl.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}<th style="width:42px"></th></tr>
                   </thead>
                   <tbody>
-                    ${tbl.rows.map((row) => `
-                      <tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>
-                    `).join('')}
+                    ${tbl.rows.map((row) => {
+                      const cjkRowText = extractCjkAudioText(row.join(' / '));
+                      return `
+                        <tr>
+                          ${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}
+                          <td>${cjkRowText ? `<button type="button" class="inline-play-btn" style="margin:0; padding:4px 7px" data-speak-text="${escapeHtml(cjkRowText)}" aria-label="Слушать строку">${icon('volume', 13)}</button>` : ''}</td>
+                        </tr>
+                      `;
+                    }).join('')}
                   </tbody>
                 </table>
               </div>
@@ -603,7 +628,12 @@ function renderTopicDetail(container, topic, ctx) {
                     </div>
                   </div>
                   <div><strong>${escapeHtml(w.ru)}</strong> ${w.breakdown ? `<span class="small muted">· ${escapeHtml(w.breakdown)}</span>` : ''}</div>
-                  ${w.example ? `<div class="small muted">${escapeHtml(w.example)} <span class="topic-py-inline">(${escapeHtml(w.examplePy || '')})</span> — ${escapeHtml(w.exampleRu || '')}</div>` : ''}
+                  ${w.example ? `
+                    <div class="row-between small muted" style="align-items:flex-start; gap:8px">
+                      <span>${escapeHtml(w.example)} <span class="topic-py-inline">(${escapeHtml(w.examplePy || '')})</span> — ${escapeHtml(w.exampleRu || '')}</span>
+                      <button type="button" class="inline-play-btn" style="margin:0; flex-shrink:0" data-speak-text="${escapeHtml(w.example)}" data-speak-py="${escapeHtml(w.examplePy || '')}" aria-label="Слушать пример">${icon('volume', 12)} Пример</button>
+                    </div>
+                  ` : ''}
                 </div>
               `;
             }).join('')}
@@ -632,14 +662,20 @@ function renderTopicDetail(container, topic, ctx) {
       ${(topic.mistakes || []).length ? `
         <section class="card stack" aria-label="Типичные ошибки">
           <strong>Типичные ошибки новичков</strong>
-          ${topic.mistakes.map((m) => `
-            <div class="mistake-card">
-              <div class="mistake-wrong"><strong>Неправильно:</strong> ${escapeHtml(m.wrong)}</div>
-              <div class="mistake-right"><strong>Правильно:</strong> ${escapeHtml(m.right)}</div>
-              ${m.why ? `<div class="small"><strong>Почему:</strong> ${escapeHtml(m.why)}</div>` : ''}
-              ${m.tip ? `<div class="small muted"><strong>Как запомнить:</strong> ${escapeHtml(m.tip)}</div>` : ''}
-            </div>
-          `).join('')}
+          ${topic.mistakes.map((m) => {
+            const cjkRight = extractCjkAudioText(m.right);
+            return `
+              <div class="mistake-card">
+                <div class="mistake-wrong"><strong>Неправильно:</strong> ${escapeHtml(m.wrong)}</div>
+                <div class="mistake-right row-between" style="gap:8px; align-items:flex-start">
+                  <span><strong>Правильно:</strong> ${escapeHtml(m.right)}</span>
+                  ${cjkRight ? `<button type="button" class="inline-play-btn" style="margin:0; flex-shrink:0" data-speak-text="${escapeHtml(cjkRight)}" aria-label="Слушать правильный вариант">${icon('volume', 12)}</button>` : ''}
+                </div>
+                ${m.why ? `<div class="small"><strong>Почему:</strong> ${escapeHtml(m.why)}</div>` : ''}
+                ${m.tip ? `<div class="small muted"><strong>Как запомнить:</strong> ${escapeHtml(m.tip)}</div>` : ''}
+              </div>
+            `;
+          }).join('')}
         </section>
       ` : ''}
 
@@ -772,6 +808,14 @@ function renderTopicDetail(container, topic, ctx) {
     showToast,
     refreshChrome
   );
+
+  // Озвучка любых элементов с data-speak-text (таблицы, разборы, примеры слов, ошибки, ключи и правила черт)
+  container.querySelectorAll('[data-speak-text]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const txt = btn.dataset.speakText;
+      if (txt) speakChinese(txt, { speed: state.speed, pinyinHint: btn.dataset.speakPy || null });
+    });
+  });
 
   // Часть 7: Интерактивные упражнения
   renderTopicExercises(container.querySelector('#topic-exercises-mount'), topic.exercises || [], state, showToast);
@@ -1224,7 +1268,7 @@ function mountSpecialTopicWidgets(mount, topic, cleanups, state, showToast, refr
           ${STROKE_ORDER_RULES.map((r) => `
             <div class="small row-between">
               <span>${escapeHtml(r.rule)}</span>
-              <b>${r.ex} (${r.py})</b>
+              <button type="button" class="inline-play-btn" style="margin:0" data-speak-text="${escapeHtml(r.ex)}">${icon('volume', 12)} <b>${r.ex} (${r.py})</b></button>
             </div>
           `).join('')}
         </div>
@@ -1246,16 +1290,19 @@ function mountSpecialTopicWidgets(mount, topic, cleanups, state, showToast, refr
           <span class="tag">部首</span>
         </div>
         <div class="grid-2">
-          ${KEY_RADICALS.map((r) => `
-            <div class="card-soft stack-sm" style="padding:10px">
-              <div class="row-between">
-                <span class="hanzi-md">${escapeHtml(r.rad)}</span>
-                <span class="small muted"><b>${escapeHtml(r.py)}</b></span>
+          ${KEY_RADICALS.map((r) => {
+            const cjkEx = extractCjkAudioText(r.examples);
+            return `
+              <div class="card-soft stack-sm" style="padding:10px">
+                <div class="row-between">
+                  <span class="hanzi-md">${escapeHtml(r.rad)}</span>
+                  ${cjkEx ? `<button type="button" class="inline-play-btn" style="margin:0" data-speak-text="${escapeHtml(cjkEx)}" aria-label="Слушать примеры">${icon('volume', 12)} ${escapeHtml(r.py)}</button>` : `<span class="small muted"><b>${escapeHtml(r.py)}</b></span>`}
+                </div>
+                <div class="small"><strong>${escapeHtml(r.name)}</strong> — ${escapeHtml(r.meaning)}</div>
+                <div class="small muted">${escapeHtml(r.examples)}</div>
               </div>
-              <div class="small"><strong>${escapeHtml(r.name)}</strong> — ${escapeHtml(r.meaning)}</div>
-              <div class="small muted">${escapeHtml(r.examples)}</div>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       `;
     }

@@ -984,6 +984,191 @@ h1, h2, h3, h4, p { margin: 0; }
   accent-color: var(--ink);
 }
 
+/* Left Slide-Out Navigation Drawer */
+.drawer-toggle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.drawer-toggle-btn:hover {
+  background: var(--bg-tint);
+  border-color: var(--border-strong);
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(17, 17, 17, 0.36);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.drawer-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.blocks-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 80;
+  width: min(336px, 86vw);
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(-105%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+
+.blocks-drawer.open {
+  transform: translateX(0);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.drawer-tree {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer-block-item {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.drawer-block-item.expanded {
+  border-color: var(--ink);
+}
+
+.drawer-block-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drawer-block-trigger:hover {
+  background: var(--bg-soft);
+}
+
+.drawer-chevron {
+  transition: transform 0.2s ease;
+  color: var(--ink-muted);
+}
+
+.drawer-block-item.expanded .drawer-chevron {
+  transform: rotate(180deg);
+  color: var(--ink);
+}
+
+.drawer-sublist {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 10px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+
+.drawer-block-item.expanded .drawer-sublist {
+  display: flex;
+}
+
+.drawer-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  padding: 6px 6px 2px;
+}
+
+.drawer-topic-btn {
+  flex-shrink: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: #FFFFFF;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drawer-topic-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.drawer-topic-btn.active {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+.inline-play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: #FFFFFF;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  margin-top: 4px;
+}
+
+.inline-play-btn:hover {
+  border-color: var(--ink);
+  background: var(--bg-soft);
+}
+
 /* Anatomical Articulation Cards */
 .articulation-svg {
   width: 100%;

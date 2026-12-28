@@ -18,6 +18,9 @@
   <div class="app-shell">
     <header class="top-bar">
       <div class="brand">
+        <button type="button" class="drawer-toggle-btn" id="btn-nav-drawer" aria-label="Открыть навигацию по блокам" aria-expanded="false" aria-controls="blocks-drawer">
+          <svg class="svg-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
         <span class="brand-mark" aria-hidden="true">汉</span>
         <strong class="brand-title">汉路</strong>
       </div>
@@ -43,6 +46,23 @@
     </div>
 
     <main id="main-content" class="main-content" tabindex="-1"></main>
+
+    <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+    <aside id="blocks-drawer" class="blocks-drawer" aria-label="Навигация по блокам" aria-hidden="true">
+      <div class="drawer-header">
+        <div class="row" style="gap:8px">
+          <span class="brand-mark" aria-hidden="true">汉</span>
+          <div>
+            <strong style="font-size:15px; display:block; line-height:1.1">Блоки и темы</strong>
+            <span class="small muted" id="drawer-progress-label">8 блоков</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-close-drawer" aria-label="Закрыть навигацию">
+          <svg class="svg-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="drawer-tree" class="drawer-tree"></div>
+    </aside>
 
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
