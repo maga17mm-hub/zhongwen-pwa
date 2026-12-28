@@ -188,7 +188,7 @@ function resolveTokens(input) {
   }
 
   // Очистка пунктуации и поиск фразы
-  const clean = raw.replace(/[！!？?。.,，\/\s]/g, '');
+  const clean = raw.replace(/[！!？?。.,，、：；“”"'（）()—…·\/\s]/g, '');
   if (PHRASE_MAP[clean]) {
     return PHRASE_MAP[clean];
   }
@@ -213,11 +213,27 @@ function resolveTokens(input) {
         seq.push(`word:${one}`);
         i += 1;
       } else {
-        return []; // есть неизвестные иероглифы — передадим в zh-CN TTS если он есть
+        return []; // есть неизвестные иероглифы — передадим в zh-CN TTS или pinyin fallback
       }
     }
   }
   return seq;
+}
+
+function resolvePinyinPhraseTokens(pyStr) {
+  if (!pyStr) return [];
+  const parts = String(pyStr)
+    .trim()
+    .split(/[\s—·,，.。!！?？:：;；"'()（）\/]+/)
+    .filter(Boolean);
+  if (parts.length === 0 || parts.length > 6) return [];
+  const keys = [];
+  for (const part of parts) {
+    const key = normalizePinyinToKey(part);
+    if (!key || !SYLLAB_SET.has(key)) return [];
+    keys.push(`syll:${key}`);
+  }
+  return keys;
 }
 
 async function loadBuffer(url) {
@@ -303,11 +319,7 @@ export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null }
   stopAllAudio();
   const mySerial = playSerial;
 
-  let tokens = resolveTokens(textOrKey);
-  if (tokens.length === 0 && pinyinHint) {
-    tokens = resolveTokens(pinyinHint);
-  }
-
+  const tokens = resolveTokens(textOrKey);
   if (tokens.length > 0) {
     const ok = await playSequenceWebAudio(tokens, speed, mySerial);
     if (!ok && mySerial === playSerial) {
@@ -316,7 +328,7 @@ export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null }
     return { mode: 'native-mp3', count: tokens.length };
   }
 
-  // Для произвольных новых слов из тетради используем системный голос zh-CN, если он установлен
+  // Для длинных фраз и новых слов используем системный голос zh-CN, если он установлен
   const zhVoice = findChineseVoice();
   if (zhVoice && textOrKey) {
     try {
@@ -327,6 +339,19 @@ export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null }
       window.speechSynthesis.speak(utter);
       return { mode: 'tts', voice: zhVoice.name };
     } catch (_) {}
+  }
+
+  // Запасной вариант по подсказке Pinyin (если короткая фраза из базы слогов)
+  if (pinyinHint) {
+    let pyTokens = resolveTokens(pinyinHint);
+    if (pyTokens.length === 0) pyTokens = resolvePinyinPhraseTokens(pinyinHint);
+    if (pyTokens.length > 0) {
+      const ok = await playSequenceWebAudio(pyTokens, speed, mySerial);
+      if (!ok && mySerial === playSerial) {
+        playSequenceHtmlAudio(pyTokens, speed, mySerial);
+      }
+      return { mode: 'native-mp3', count: pyTokens.length };
+    }
   }
 
   return { mode: 'unavailable' };

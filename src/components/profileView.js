@@ -1,139 +1,172 @@
-import { LESSONS } from '../data/curriculum.js';
-import { getAudioStatus, speakChinese } from '../audio.js';
-import { resetState } from '../storage.js';
+import { BLOCKS, TOPICS } from '../data/curriculum.js';
+import { getAudioStatus } from '../audio.js';
+import { getProgramStats, resetState, saveState } from '../storage.js';
 import { icon } from '../icons.js';
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export function renderProfileView(root, ctx) {
-  const { state, showToast, refreshChrome, setState, deferredInstallPrompt, triggerInstall } = ctx;
-  const audioStatus = getAudioStatus();
-  let confirmReset = false;
+  const {
+    state,
+    setState,
+    showToast,
+    triggerInstall,
+    openBlockAndScroll,
+    setActiveQuizMode,
+    setTab,
+    refreshChrome
+  } = ctx;
 
-  const skills = [
-    { key: 'phonetics', label: 'Фонетика и тоны', cls: '' },
-    { key: 'hanzi', label: 'Иероглифы и ключи', cls: 'indigo' },
-    { key: 'context', label: 'Контекст HSK 1', cls: 'jade' },
-    { key: 'notebook', label: 'Личный актив (тетрадь)', cls: 'amber' }
-  ];
+  const audio = getAudioStatus();
+  const stats = getProgramStats(state, BLOCKS, TOPICS);
 
-  function render() {
-    const accuracy = state.quizStats.answered
-      ? Math.round((state.quizStats.correct / state.quizStats.answered) * 100)
-      : 0;
-
-    root.innerHTML = `
-      <section class="card hero-card stack">
+  root.innerHTML = `
+    <div class="stack">
+      <section class="card hero-card stack-sm">
         <div class="row-between">
-          <h1 class="section-title">Ваш прогресс</h1>
-          <span class="tag tag-primary">Уровень 0 → HSK 1</span>
+          <h1 class="section-title">Прогресс и статистика</h1>
+          <span class="tag tag-primary">${stats.programPct}%</span>
         </div>
-        <div class="grid-2">
-          <div class="card-soft" style="text-align:center">
-            <strong style="font-size:20px">${state.xp}</strong>
-            <div class="small muted">Опыт XP</div>
-          </div>
-          <div class="card-soft" style="text-align:center">
-            <strong style="font-size:20px">${state.streak || 1}</strong>
-            <div class="small muted">Дней подряд</div>
-          </div>
-          <div class="card-soft" style="text-align:center">
-            <strong style="font-size:20px">${state.completedLessons.length}/${LESSONS.length}</strong>
-            <div class="small muted">Уроков</div>
-          </div>
-          <div class="card-soft" style="text-align:center">
-            <strong style="font-size:20px">${accuracy}%</strong>
-            <div class="small muted">Точность</div>
-          </div>
+        <p class="muted">Личная статистика прохождения 8 образовательных блоков, словаря и контрольных тестов.</p>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${stats.programPct}%"></div>
+        </div>
+      </section>
+
+      <section class="stats-grid">
+        <div class="stat-tile">
+          <span class="val">${stats.completedTopicsCount}/${stats.totalTopics}</span>
+          <span class="lbl">Изучено тем</span>
+        </div>
+        <div class="stat-tile">
+          <span class="val">${stats.wordsCount}</span>
+          <span class="lbl">Слов в словаре</span>
+        </div>
+        <div class="stat-tile">
+          <span class="val">${stats.hanziCount}</span>
+          <span class="lbl">Иероглифов</span>
+        </div>
+        <div class="stat-tile">
+          <span class="val">${stats.quizAccuracy}%</span>
+          <span class="lbl">Точность тестов</span>
+        </div>
+        <div class="stat-tile">
+          <span class="val">${stats.studyDaysCount} дн.</span>
+          <span class="lbl">Дней обучения (серия ${state.streak})</span>
+        </div>
+        <div class="stat-tile">
+          <span class="val">${stats.dueCount} / ${stats.wrongCount}</span>
+          <span class="lbl">Повтор SRS / Ошибки</span>
         </div>
       </section>
 
       <section class="card stack">
-        <strong>4 раздельные шкалы навыков</strong>
-        <p class="small muted">В китайском важно видеть баланс между слухом, письмом и пониманием фраз.</p>
-        ${skills.map((s) => `
-          <div class="stack-sm">
-            <div class="row-between small">
-              <span>${s.label}</span>
-              <strong>${state.skillScores[s.key] || 0}%</strong>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill ${s.cls}" style="width:${state.skillScores[s.key] || 0}%"></div>
-            </div>
-          </div>
-        `).join('')}
-      </section>
-
-      <section class="card stack-sm">
         <div class="row-between">
-          <strong>Озвучка носителя</strong>
-          <span class="tag tag-jade">${audioStatus.bundledCount} живых записей</span>
+          <strong>Карта прогресса (8 блоков)</strong>
+          <span class="small muted">Нажмите для перехода</span>
         </div>
-        <p class="small muted">
-          Все звуки пиньиня, тоны и слова HSK 1 озвучены реальными голосами носителей китайского языка (наборы audio-cmn CC-BY-SA и Public Domain).
-          ${audioStatus.hasZhVoice ? ` Для произвольных новых слов также доступен системный голос: ${audioStatus.voiceName}.` : ''}
-        </p>
-        <button type="button" class="btn btn-outline btn-sm" id="prof-test-audio">${icon('volume', 15)} Проверить живой голос («你好»)</button>
+        <div class="stack-sm">
+          ${stats.blockProgress.map((bp) => `
+            <button type="button" class="topic-row" data-jump-block="${bp.blockId}">
+              <div class="stack-sm" style="gap:3px; flex:1; min-width:0">
+                <div class="row-between">
+                  <strong class="small">Блок ${bp.number}. ${escapeHtml(bp.title)}</strong>
+                  <span class="status-badge ${bp.status === 'завершён' ? 'status-done' : bp.status === 'изучается' ? 'status-active' : 'status-idle'}">
+                    ${bp.status}
+                  </span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${bp.pct}%"></div>
+                </div>
+                <div class="small muted">
+                  Тем: ${bp.completedCount}/${bp.totalTopics} (${bp.pct}%)${bp.finalBestPct ? ` · Итоговый тест: ${bp.finalBestPct}%` : ''}
+                </div>
+              </div>
+            </button>
+          `).join('')}
+        </div>
       </section>
 
-      <section class="card stack-sm">
-        <strong>Установить на экран «Домой» (как приложение)</strong>
-        ${deferredInstallPrompt ? `
-          <button type="button" class="btn btn-primary btn-block" id="prof-install-btn">${icon('smartphone', 16)} Установить приложение</button>
-        ` : ''}
-        <div class="card-soft stack-sm small">
-          <div><strong>iPhone (Safari):</strong> нажмите кнопку <em>«Поделиться»</em> (квадрат со стрелкой вверх) → <em>«На экран „Домой“»</em>.</div>
-          <div><strong>Android (Chrome):</strong> нажмите меню <em>⋮</em> в углу → <em>«Добавить на гл. экран» / «Установить приложение»</em>.</div>
-        </div>
-      </section>
-
-      <section class="card stack-sm">
-        <strong>Проект и управление данными</strong>
-        <a class="btn btn-outline btn-sm" href="https://github.com/maga17mm-hub/zhongwen-pwa" target="_blank" rel="noopener">
-          Открыть репозиторий на GitHub ↗
-        </a>
-        ${!confirmReset ? `
-          <button type="button" class="btn btn-danger btn-sm" id="prof-reset-ask">Сбросить весь прогресс</button>
-        ` : `
-          <div class="card-soft stack-sm">
-            <div class="small">Точно сбросить уроки, XP и слова в тетради?</div>
-            <div class="grid-2">
-              <button type="button" class="btn btn-danger btn-sm" id="prof-reset-confirm">Да, сбросить</button>
-              <button type="button" class="btn btn-outline btn-sm" id="prof-reset-cancel">Отмена</button>
-            </div>
+      ${stats.wrongCount > 0 ? `
+        <section class="card stack-sm">
+          <div class="row-between">
+            <strong>Работа над ошибками</strong>
+            <span class="tag tag-primary">${stats.wrongCount} шт.</span>
           </div>
-        `}
+          <p class="small muted">Проработайте вопросы из тестов, где были ошибки.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="prof-go-mistakes">Открыть «Повторение ошибок» →</button>
+        </section>
+      ` : ''}
+
+      <section class="card stack">
+        <strong>Настройки обучения</strong>
+        <label class="toggle-switch">
+          <input type="checkbox" id="set-strict-mode" ${state.settings?.strictProgression ? 'checked' : ''}>
+          <span>Строгий порядок: открывать следующую тему только после сдачи предыдущей</span>
+        </label>
+        <div class="row-between">
+          <span class="small">Скорость озвучки китайской речи</span>
+          <button type="button" class="btn btn-outline btn-sm" id="prof-speed-btn">${state.speed < 0.9 ? '0.7× (Медленно)' : '1.0× (Обычно)'}</button>
+        </div>
+        <div class="small muted">
+          Озвучка: <strong>${audio.bundledCount} живых записей путунхуа (.mp3)</strong>${audio.hasZhVoice ? ` + системный голос (${escapeHtml(audio.voiceName)})` : ''}.
+        </div>
       </section>
-    `;
 
-    root.querySelector('#prof-test-audio').addEventListener('click', () => {
-      speakChinese('你好', { speed: state.speed });
-      showToast('Воспроизведено «你好» (ní hǎo)');
+      <section class="card stack-sm">
+        <strong>Установить на телефон («Домой»)</strong>
+        <p class="small muted"><strong>iPhone (Safari):</strong> «Поделиться» → «На экран Домой». <strong>Android (Chrome):</strong> меню ⋮ → «Установить приложение».</p>
+        <button type="button" class="btn btn-outline btn-sm" id="prof-install-btn">${icon('smartphone', 15)} Проверить установку</button>
+      </section>
+
+      <section class="card stack-sm">
+        <strong>Репозиторий и данные</strong>
+        <div class="grid-2">
+          <a class="btn btn-outline btn-sm" href="https://github.com/maga17mm-hub/zhongwen-pwa" target="_blank" rel="noopener noreferrer">GitHub репозиторий ↗</a>
+          <button type="button" class="btn btn-danger btn-sm" id="prof-reset-btn">Сбросить прогресс</button>
+        </div>
+      </section>
+    </div>
+  `;
+
+  root.querySelectorAll('[data-jump-block]').forEach((btn) => {
+    btn.addEventListener('click', () => openBlockAndScroll(btn.dataset.jumpBlock));
+  });
+
+  const errBtn = root.querySelector('#prof-go-mistakes');
+  if (errBtn) {
+    errBtn.addEventListener('click', () => {
+      setActiveQuizMode('mistakes');
+      setTab('quiz');
     });
-
-    const installBtn = root.querySelector('#prof-install-btn');
-    if (installBtn) {
-      installBtn.addEventListener('click', triggerInstall);
-    }
-
-    if (!confirmReset) {
-      root.querySelector('#prof-reset-ask').addEventListener('click', () => {
-        confirmReset = true;
-        render();
-      });
-    } else {
-      root.querySelector('#prof-reset-confirm').addEventListener('click', () => {
-        const fresh = resetState();
-        setState(fresh);
-        confirmReset = false;
-        refreshChrome();
-        showToast('Прогресс сброшен к началу');
-        render();
-      });
-      root.querySelector('#prof-reset-cancel').addEventListener('click', () => {
-        confirmReset = false;
-        render();
-      });
-    }
   }
 
-  render();
+  root.querySelector('#set-strict-mode').addEventListener('change', (e) => {
+    state.settings.strictProgression = e.target.checked;
+    saveState(state);
+    showToast(e.target.checked ? 'Включён строгий порядок тем' : 'Включён свободный выбор тем внутри блоков');
+  });
+
+  root.querySelector('#prof-speed-btn').addEventListener('click', () => {
+    state.speed = state.speed < 0.9 ? 1.0 : 0.7;
+    saveState(state);
+    refreshChrome();
+    renderProfileView(root, ctx);
+  });
+
+  root.querySelector('#prof-install-btn').addEventListener('click', triggerInstall);
+
+  root.querySelector('#prof-reset-btn').addEventListener('click', () => {
+    if (window.confirm('Удалить весь прогресс, словарь и результаты тестов на этом устройстве?')) {
+      const fresh = resetState();
+      setState(fresh);
+      showToast('Прогресс сброшен');
+    }
+  });
 }

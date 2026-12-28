@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zhongwen-pwa-v7';
+const CACHE_NAME = 'zhongwen-pwa-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -12,13 +12,16 @@ const ASSETS = [
   './src/icons.js',
   './src/storage.js',
   './src/data/curriculum.js',
+  './src/data/blocks1to2.js',
+  './src/data/blocks3to4.js',
+  './src/data/blocks5to6.js',
+  './src/data/blocks7to8.js',
   './src/components/lessonView.js',
   './src/components/quizView.js',
   './src/components/notebookView.js',
   './src/components/profileView.js',
   './src/components/hanziPad.js',
   './src/components/pitchLab.js',
-  './src/components/voicePlayer.js',
   './src/components/articulationGuide.js'
 ];
 

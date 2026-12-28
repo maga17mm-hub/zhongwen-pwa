@@ -1,6 +1,11 @@
 import {
-  LESSONS,
-  LESSON_THEORY,
+  BLOCKS,
+  TOPICS,
+  BLOCK_FINAL_TESTS,
+  getBlockById,
+  getTopicById,
+  getTopicsForBlock,
+  getNextTopic,
   PINYIN_INITIAL_GROUPS,
   PINYIN_FINALS,
   RUSSIAN_PHONETIC_TRAPS,
@@ -9,819 +14,1419 @@ import {
   TONE_SANDHI_RULES,
   BASIC_STROKES,
   STROKE_ORDER_RULES,
-  KEY_RADICALS,
-  HSK1_VOCAB,
-  HSK1_GRAMMAR,
-  HSK1_DIALOGUES
+  KEY_RADICALS
 } from '../data/curriculum.js';
+import {
+  addXp,
+  saveState,
+  addWordToNotebook,
+  addStudiedHanzi,
+  recordTopicQuizResult,
+  recordBlockTestResult,
+  toggleBookmark,
+  isTopicBookmarked,
+  getProgramStats
+} from '../storage.js';
 import { speakChinese, playSyllable } from '../audio.js';
-import { icon } from '../icons.js';
-import { addWordToNotebook, completeLesson, addXp, saveState } from '../storage.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
-import { mountVoiceNotePlayer } from './voicePlayer.js';
 import { mountArticulationGuide } from './articulationGuide.js';
+import { icon } from '../icons.js';
 
-export function renderPathView(root, ctx) {
-  const { state, activeLessonId, setActiveLesson, showToast, refreshChrome } = ctx;
-
-  if (!activeLessonId) {
-    renderLessonMap(root, state, setActiveLesson);
-    return;
-  }
-
-  const lesson = LESSONS.find((l) => l.id === activeLessonId);
-  if (!lesson) {
-    setActiveLesson(null);
-    return;
-  }
-
-  renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, refreshChrome });
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function renderLessonMap(root, state, setActiveLesson) {
-  const doneCount = state.completedLessons.length;
-  const pct = Math.round((doneCount / LESSONS.length) * 100);
-  const nextLesson = LESSONS.find((l) => !state.completedLessons.includes(l.id)) || LESSONS[0];
+function statusBadgeHtml(status) {
+  if (status === 'завершён') {
+    return `<span class="status-badge status-done">${icon('check', 12)} Завершён</span>`;
+  }
+  if (status === 'изучается') {
+    return `<span class="status-badge status-active">Изучается</span>`;
+  }
+  return `<span class="status-badge status-idle">Не начат</span>`;
+}
 
-  root.innerHTML = `
-    <section class="card hero-card stack">
-      <div class="row-between">
-        <span class="eyebrow">Уровень 0 → HSK 1</span>
-        <span class="small muted">${doneCount} из ${LESSONS.length}</span>
-      </div>
-      <h1 class="section-title">Китайский с нуля</h1>
-      <p class="muted">
-        Последовательный курс: звуковой код пиньинь, тоны по шкале Чжао, прописи и первые диалоги.
-      </p>
-      <div class="progress-track">
-        <div class="progress-fill" style="width:${pct}%"></div>
-      </div>
-      <button type="button" class="btn btn-primary btn-block" id="btn-continue-lesson">
-        ${icon('play', 15)}
-        ${doneCount === 0 ? 'Начать Урок 1' : `Продолжить: Урок ${nextLesson.step}`}
-      </button>
-    </section>
+function runContainerCleanups(container) {
+  if (Array.isArray(container._cleanups)) {
+    container._cleanups.forEach((fn) => {
+      try { if (typeof fn === 'function') fn(); } catch (_) {}
+    });
+  }
+  container._cleanups = [];
+}
 
-    <section class="stack" aria-label="Список уроков">
-      ${LESSONS.map((l) => {
-        const isDone = state.completedLessons.includes(l.id);
-        const isCurrent = l.id === nextLesson.id && !isDone;
-        return `
-          <article class="lesson-card ${isDone ? 'done' : isCurrent ? 'current' : ''}">
-            <div class="row-between">
-              <div class="row" style="min-width:0">
-                <span class="lesson-num">${isDone ? icon('check', 15) : `0${l.step}`}</span>
-                <div class="stack-sm" style="gap:2px; min-width:0">
-                  <span class="eyebrow">${l.level} · ${l.duration}</span>
-                  <strong>${l.title}</strong>
-                </div>
+export function renderPathView(container, ctx) {
+  runContainerCleanups(container);
+
+  if (ctx.activeBlockTestId) {
+    renderBlockFinalTestView(container, ctx);
+    return;
+  }
+
+  if (ctx.activeLessonId) {
+    const topic = getTopicById(ctx.activeLessonId);
+    if (topic) {
+      renderTopicDetail(container, topic, ctx);
+      return;
+    }
+  }
+
+  if (ctx.activeBlockId) {
+    const block = getBlockById(ctx.activeBlockId);
+    if (block) {
+      renderBlockDetail(container, block, ctx);
+      return;
+    }
+  }
+
+  renderBlocksOverview(container, ctx);
+}
+
+// УРОВЕНЬ 1: Обзор 8 блоков программы
+function renderBlocksOverview(container, ctx) {
+  const { state, setActiveBlock, setActiveLesson } = ctx;
+  const stats = getProgramStats(state, BLOCKS, TOPICS);
+  const nextTopic = stats.nextRecommendedTopic;
+  const nextBlock = nextTopic ? getBlockById(nextTopic.blockId) : BLOCKS[0];
+
+  container.innerHTML = `
+    <div class="stack">
+      <div class="card hero-card stack">
+        <div class="row-between">
+          <span class="tag tag-primary">Программа · 8 блоков</span>
+          <span class="small muted"><strong>${stats.programPct}%</strong> (${stats.completedTopicsCount}/${stats.totalTopics} тем)</span>
+        </div>
+        <h2>Систематический курс китайского с нуля</h2>
+        <p class="muted">
+          От постановки звуков Pinyin и 4 тонов до чтения, грамматики и продвинутых идиом. Выберите блок ниже, чтобы увидеть разделы и темы.
+        </p>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${stats.programPct}%"></div>
+        </div>
+        <div class="grid-2">
+          <button type="button" class="btn btn-primary" id="btn-continue-topic">
+            ${nextTopic ? `Продолжить: ${nextTopic.number}` : 'Начать обучение'} ${icon('arrowRight', 15)}
+          </button>
+          <button type="button" class="btn btn-outline" id="btn-open-rec-block">
+            Блок ${nextBlock ? nextBlock.number : 1}
+          </button>
+        </div>
+      </div>
+
+      <div class="row-between" style="padding: 2px 2px">
+        <strong style="font-size:16px">Образовательные блоки (1–8)</strong>
+        <span class="small muted">${stats.wordsCount} слов в словаре</span>
+      </div>
+
+      <div class="stack">
+        ${BLOCKS.map((block) => {
+          const bp = stats.blockProgress.find((b) => b.blockId === block.id) || {
+            completedCount: 0,
+            totalTopics: 0,
+            pct: 0,
+            status: 'не начат',
+            finalPassed: false
+          };
+          return `
+            <div class="card block-card" data-open-block="${block.id}" role="button" tabindex="0">
+              <div class="row-between">
+                <span class="block-num-badge">БЛОК ${block.number}</span>
+                ${statusBadgeHtml(bp.status)}
+              </div>
+              <div class="stack-sm" style="gap:4px">
+                <strong style="font-size:16px">${escapeHtml(block.title)}</strong>
+                <div class="small muted">${escapeHtml(block.level)}</div>
+                <p class="small muted" style="margin:2px 0 0">${escapeHtml(block.goal)}</p>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" style="width:${bp.pct}%"></div>
+              </div>
+              <div class="row-between small">
+                <span class="muted">${bp.completedCount} из ${bp.totalTopics} тем · ${bp.pct}%</span>
+                <span style="font-weight:600; color:var(--ink)">Выбрать тему ${icon('arrowRight', 13)}</span>
               </div>
             </div>
-            <p class="small muted">${l.subtitle}</p>
-            <button type="button" class="btn ${isCurrent ? 'btn-primary' : 'btn-outline'} btn-sm" data-open-lesson="${l.id}">
-              ${isDone ? 'Повторить' : 'Открыть урок'} ${icon('arrowRight', 14)}
-            </button>
-          </article>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
+  container.querySelector('#btn-continue-topic').addEventListener('click', () => {
+    if (nextTopic) setActiveLesson(nextTopic.id);
+    else setActiveBlock(BLOCKS[0].id);
+  });
+
+  container.querySelector('#btn-open-rec-block').addEventListener('click', () => {
+    setActiveBlock(nextBlock ? nextBlock.id : BLOCKS[0].id);
+  });
+
+  container.querySelectorAll('[data-open-block]').forEach((card) => {
+    const open = () => setActiveBlock(card.dataset.openBlock);
+    card.addEventListener('click', open);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
+}
+
+// УРОВЕНЬ 2: Страница выбранного блока -> Разделы, темы и итоговая проверка
+function renderBlockDetail(container, block, ctx) {
+  const { state, setActiveBlock, setActiveLesson, setActiveBlockTest, showToast } = ctx;
+  const stats = getProgramStats(state, BLOCKS, TOPICS);
+  const bp = stats.blockProgress.find((b) => b.blockId === block.id) || {
+    completedCount: 0,
+    totalTopics: 0,
+    pct: 0,
+    status: 'не начат'
+  };
+  const blockTopics = getTopicsForBlock(block.id);
+  const finalTest = BLOCK_FINAL_TESTS[block.id];
+  const finalRes = state.blockTestResults[block.id];
+  const strict = Boolean(state.settings?.strictProgression);
+
+  container.innerHTML = `
+    <div class="stack">
+      <div class="row-between">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-back-blocks">
+          ${icon('back', 15)} Все 8 блоков
+        </button>
+        ${statusBadgeHtml(bp.status)}
+      </div>
+
+      <div class="card hero-card stack">
+        <div class="row-between">
+          <span class="block-num-badge">БЛОК ${block.number}</span>
+          <span class="tag">${escapeHtml(block.level)}</span>
+        </div>
+        <h2>${escapeHtml(block.title)}</h2>
+        <p class="muted">${escapeHtml(block.goal)}</p>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${bp.pct}%"></div>
+        </div>
+        <div class="row-between small muted">
+          <span>Изучено тем: <strong>${bp.completedCount} из ${bp.totalTopics}</strong></span>
+          <span>${bp.pct}%</span>
+        </div>
+      </div>
+
+      ${block.sections.map((section) => {
+        const secTopics = section.topicIds
+          .map((tid) => getTopicById(tid))
+          .filter(Boolean);
+        return `
+          <div class="stack-sm">
+            <h3 style="margin:6px 0 2px; font-size:15px">${escapeHtml(section.title)}</h3>
+            <div class="stack-sm">
+              ${secTopics.map((topic) => {
+                const idx = TOPICS.findIndex((t) => t.id === topic.id);
+                const prevTopic = idx > 0 ? TOPICS[idx - 1] : null;
+                const isDone = state.completedTopics.includes(topic.id);
+                const quizRes = state.topicQuizResults[topic.id];
+                const isLocked = strict && !isDone && prevTopic && !state.completedTopics.includes(prevTopic.id);
+
+                return `
+                  <button type="button" class="topic-row ${isLocked ? 'topic-locked' : ''}" data-topic-id="${topic.id}" data-locked="${isLocked ? '1' : '0'}">
+                    <div class="row" style="align-items:flex-start; gap:10px; min-width:0">
+                      <span class="topic-num-pill">${escapeHtml(topic.number)}</span>
+                      <div class="stack-sm" style="gap:3px; min-width:0">
+                        <strong style="font-size:14px">${escapeHtml(topic.title)}</strong>
+                        <span class="small muted">${escapeHtml(topic.goal)}</span>
+                      </div>
+                    </div>
+                    <div style="flex-shrink:0">
+                      ${isLocked
+                        ? `<span class="tag">${icon('lock', 13)}</span>`
+                        : isDone
+                          ? `<span class="status-badge status-done">${icon('check', 12)} ${quizRes ? `${quizRes.bestPct}%` : 'Пройдено'}</span>`
+                          : quizRes
+                            ? `<span class="status-badge status-active">${quizRes.bestPct}%</span>`
+                            : `<span class="small muted">${icon('arrowRight', 15)}</span>`}
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
         `;
       }).join('')}
-    </section>
-  `;
 
-  root.querySelector('#btn-continue-lesson').addEventListener('click', () => {
-    setActiveLesson(nextLesson.id);
-  });
-
-  root.querySelectorAll('[data-open-lesson]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      setActiveLesson(btn.dataset.openLesson);
-    });
-  });
-}
-
-export function formatLessonNoteBody(theory) {
-  const secText = theory.sections
-    .map((s) => `${s.heading}\n${s.text}${s.bullets ? '\n• ' + s.bullets.join('\n• ') : ''}`)
-    .join('\n\n');
-  const cheatText = `Главное из урока:\n• ${theory.cheatSheet.join('\n• ')}`;
-  return `${theory.intro}\n\nФормула: ${theory.formula}\n\n${secText}\n\n${cheatText}`;
-}
-
-function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, refreshChrome }) {
-  const cleanups = [];
-  const theory = LESSON_THEORY[lesson.id];
-
-  root.innerHTML = `
-    <div class="row-between">
-      <button type="button" class="btn btn-outline btn-sm" id="btn-back-to-map">${icon('back', 14)} К урокам</button>
-      <span class="tag">${lesson.level}</span>
-    </div>
-    <div class="card stack-sm">
-      <h2 class="section-title">${lesson.step}. ${lesson.title}</h2>
-      <p class="muted">${lesson.subtitle}</p>
-    </div>
-
-    ${theory ? `
-      <section class="card theory-card stack" id="lesson-theory-card">
-        <div class="row-between">
-          <strong class="row">${icon('book', 16)} Теория и конспект урока</strong>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-theory">Свернуть</button>
-        </div>
-        <div id="lesson-theory-content" class="stack">
-          <strong style="font-size:15px">${theory.title}</strong>
-          <div id="lesson-voice-player"></div>
-          <p class="small">${theory.intro}</p>
-          <div class="theory-formula">${theory.formula}</div>
-          ${theory.sections.map((sec) => `
-            <div class="stack-sm">
-              <strong class="small">${sec.heading}</strong>
-              <p class="small muted">${sec.text}</p>
-              ${sec.bullets ? `<ul class="theory-list">${sec.bullets.map((b) => `<li>${b}</li>`).join('')}</ul>` : ''}
-            </div>
-          `).join('')}
-          <div class="theory-cheatsheet stack-sm">
-            <strong class="small">Конспект — главное из урока:</strong>
-            <ul class="theory-list">${theory.cheatSheet.map((c) => `<li>${c}</li>`).join('')}</ul>
+      ${finalTest ? `
+        <div class="card hero-card stack">
+          <div class="row-between">
+            <strong>Итоговая проверка знаний блока</strong>
+            ${finalRes?.passed
+              ? `<span class="status-badge status-done">${icon('check', 12)} Сдано (${finalRes.bestPct}%)</span>`
+              : `<span class="tag tag-primary">${finalTest.questions.length} вопросов</span>`}
           </div>
-          <div class="grid-2">
-            <button type="button" class="btn btn-outline btn-sm" id="btn-save-lesson-note">${icon('bookmark', 14)} Конспект в тетрадь</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-scroll-practice">${icon('arrowDown', 14)} К практике</button>
-          </div>
-        </div>
-      </section>
-    ` : ''}
-
-    <div id="lesson-body" class="stack"></div>
-    <div class="card stack-sm">
-      <button type="button" class="btn btn-jade btn-block" id="btn-complete-lesson">
-        ${icon('check', 16)} Завершить урок (+${lesson.xp} XP)
-      </button>
-    </div>
-  `;
-
-  if (theory) {
-    const toggleBtn = root.querySelector('#btn-toggle-theory');
-    const theoryContent = root.querySelector('#lesson-theory-content');
-    let expanded = true;
-
-    const detachVoice = mountVoiceNotePlayer(root.querySelector('#lesson-voice-player'), {
-      audioSrc: `./audio/notes/${lesson.id}.mp3`,
-      title: `Урок ${lesson.step}: ${theory.title}`,
-      subtitle: 'Голосовой конспект — слушайте в фоне',
-      fallbackText: theory.audioScript || formatLessonNoteBody(theory)
-    });
-    cleanups.push(detachVoice);
-
-    toggleBtn.addEventListener('click', () => {
-      expanded = !expanded;
-      theoryContent.classList.toggle('hidden', !expanded);
-      toggleBtn.textContent = expanded ? 'Свернуть' : 'Читать теорию';
-    });
-
-    root.querySelector('#btn-scroll-practice').addEventListener('click', () => {
-      root.querySelector('#lesson-body').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-
-    root.querySelector('#btn-save-lesson-note').addEventListener('click', () => {
-      const noteId = `theory-${lesson.id}`;
-      const exists = state.freeNotes.some((n) => n.id === noteId);
-      if (exists) {
-        showToast('Конспект этого урока уже есть в Тетради');
-        return;
-      }
-      state.freeNotes.unshift({
-        id: noteId,
-        title: `Урок ${lesson.step}: ${theory.title}`,
-        body: formatLessonNoteBody(theory),
-        updatedAt: Date.now()
-      });
-      addXp(state, 3, 'notebook', 3);
-      saveState(state);
-      refreshChrome();
-      showToast('Конспект урока сохранён в Тетрадь (+3 XP)');
-    });
-  }
-
-  const body = root.querySelector('#lesson-body');
-
-  if (lesson.id === 'lesson-1') renderLesson1(body, state, showToast);
-  else if (lesson.id === 'lesson-2') cleanups.push(renderLesson2(body, state, showToast, refreshChrome));
-  else if (lesson.id === 'lesson-3') renderLesson3(body, state, showToast);
-  else if (lesson.id === 'lesson-4') cleanups.push(renderLesson4(body, state, showToast, refreshChrome));
-  else if (lesson.id === 'lesson-5') renderLesson5(body, state, showToast, refreshChrome);
-  else if (lesson.id === 'lesson-6') renderLesson6(body, state, showToast, refreshChrome);
-
-  const runCleanups = () => cleanups.forEach((fn) => { if (typeof fn === 'function') fn(); });
-
-  root.querySelector('#btn-back-to-map').addEventListener('click', () => {
-    runCleanups();
-    setActiveLesson(null);
-  });
-
-  root.querySelector('#btn-complete-lesson').addEventListener('click', () => {
-    const firstTime = completeLesson(state, lesson);
-    refreshChrome();
-    showToast(firstTime ? `Урок пройден! +${lesson.xp} XP` : 'Повторение засчитано! +10 XP');
-    runCleanups();
-    setActiveLesson(null);
-  });
-}
-
-// УРОК 1: Пиньинь (21 инициаль + финали + 3 ловушки + SVG положение языка)
-function renderLesson1(body, state, showToast) {
-  let selectedGroupId = PINYIN_INITIAL_GROUPS[0].id;
-  let selectedItem = PINYIN_INITIAL_GROUPS[0].items[0];
-
-  body.innerHTML = `
-    <div class="card stack">
-      <div class="row-between">
-        <strong>1. 21 инициаль (声母) по месту артикуляции</strong>
-        <span class="tag">汉语拼音方案</span>
-      </div>
-      <p class="small muted">Нажмите на группу и на слог, чтобы услышать реальное произношение носителя и увидеть положение языка.</p>
-      <div class="row wrap" id="l1-groups">
-        ${PINYIN_INITIAL_GROUPS.map((g) => `
-          <button type="button" class="chip ${g.id === selectedGroupId ? 'active' : ''}" data-gid="${g.id}">${g.name.split(' ')[0]}</button>
-        `).join('')}
-      </div>
-      <div id="l1-group-box" class="stack-sm"></div>
-      <div id="l1-detail-box" class="card-soft stack-sm"></div>
-    </div>
-
-    <div class="card stack">
-      <strong>2. Как прикладывать язык и губы (наглядные схемы)</strong>
-      <p class="small muted">Переключайте вкладки, чтобы увидеть положение языка сбоку и сразу послушать звук.</p>
-      <div id="l1-articulation-guide"></div>
-    </div>
-
-    <div class="card stack">
-      <strong>3. Главные финали (韵母)</strong>
-      ${PINYIN_FINALS.map((grp) => `
-        <div class="stack-sm">
-          <div class="small muted"><strong>${grp.group}</strong></div>
-          <div class="grid-3">
-            ${grp.items.map((f) => `
-              <button type="button" class="syllable-btn" data-speak-py="${f.key}" data-sample="${f.sample}" title="${f.desc}">
-                <strong>${f.py}</strong>
-                <span>${f.sample}</span>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-      `).join('')}
-      <p class="small muted" id="l1-final-desc">Нажмите на финаль выше, чтобы услышать и увидеть подсказку.</p>
-    </div>
-
-    <div class="card stack">
-      <strong>4. 3 главные ловушки для русскоговорящих</strong>
-      ${RUSSIAN_PHONETIC_TRAPS.map((trap) => `
-        <div class="card-soft stack-sm">
-          <strong>${trap.title}</strong>
-          <p class="small">${trap.summary}</p>
-          <p class="small muted"><em>Упражнение:</em> ${trap.drill}</p>
-          <div class="grid-2">
-            <button type="button" class="btn btn-outline btn-sm" data-trap-play="${trap.pairA.py}" data-tone="${trap.pairA.tone}">
-              ${icon('volume', 14)} ${trap.pairA.py} · ${trap.pairA.hanzi}
-            </button>
-            <button type="button" class="btn btn-outline btn-sm" data-trap-play="${trap.pairB.py}" data-tone="${trap.pairB.tone}">
-              ${icon('volume', 14)} ${trap.pairB.py} · ${trap.pairB.hanzi}
-            </button>
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  `;
-
-  const groupBox = body.querySelector('#l1-group-box');
-  const detailBox = body.querySelector('#l1-detail-box');
-
-  function renderGroup() {
-    const grp = PINYIN_INITIAL_GROUPS.find((g) => g.id === selectedGroupId);
-    groupBox.innerHTML = `
-      <div class="small"><strong>${grp.name}</strong> · ${grp.place}</div>
-      <div class="small muted">${grp.tip}</div>
-      <div class="grid-4">
-        ${grp.items.map((item) => `
-          <button type="button" class="syllable-btn ${selectedItem.py === item.py ? 'selected' : ''}" data-init-py="${item.py}">
-            <strong>${item.py}</strong>
-            <span>${item.sample} · ${item.hanzi}</span>
+          <p class="small muted">
+            Комплексный тест по всем разделам Блока ${block.number}. Ошибки автоматически попадут в раздел «Повторение ошибок».
+          </p>
+          <button type="button" class="btn btn-primary btn-block" id="btn-start-block-test">
+            ${finalRes?.passed ? 'Перепройти итоговый тест' : 'Начать итоговую проверку'} ${icon('arrowRight', 15)}
           </button>
-        `).join('')}
-      </div>
-    `;
-
-    groupBox.querySelectorAll('[data-init-py]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        selectedItem = grp.items.find((x) => x.py === btn.dataset.initPy);
-        playSyllable(selectedItem.callKey, state.speed);
-        renderGroup();
-        renderDetail();
-      });
-    });
-  }
-
-  function renderDetail() {
-    detailBox.innerHTML = `
-      <div class="row-between">
-        <div>
-          <span class="hanzi-md">${selectedItem.hanzi}</span>
-          <strong style="margin-left:8px">${selectedItem.sample}</strong>
-          <span class="muted">(${selectedItem.meaning})</span>
-        </div>
-      </div>
-      <p class="small">${selectedItem.guide}</p>
-      <div class="grid-2">
-        <button type="button" class="btn btn-primary btn-sm" id="l1-say-call">${icon('volume', 14)} Звук «${selectedItem.py}» (${selectedItem.callLabel})</button>
-        <button type="button" class="btn btn-outline btn-sm" id="l1-say-detail">${icon('volume', 14)} Пример: ${selectedItem.sample}</button>
-      </div>
-    `;
-    detailBox.querySelector('#l1-say-call').addEventListener('click', () => {
-      playSyllable(selectedItem.callKey, state.speed);
-    });
-    detailBox.querySelector('#l1-say-detail').addEventListener('click', () => {
-      playSyllable(selectedItem.sampleKey, state.speed);
-    });
-  }
-
-  body.querySelector('#l1-groups').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-gid]');
-    if (!btn) return;
-    selectedGroupId = btn.dataset.gid;
-    const grp = PINYIN_INITIAL_GROUPS.find((g) => g.id === selectedGroupId);
-    selectedItem = grp.items[0];
-    body.querySelectorAll('#l1-groups .chip').forEach((c) => c.classList.remove('active'));
-    btn.classList.add('active');
-    renderGroup();
-    renderDetail();
-  });
-
-  body.querySelectorAll('[data-speak-py]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const key = btn.dataset.speakPy;
-      const sample = btn.dataset.sample || key;
-      body.querySelector('#l1-final-desc').textContent = `${sample}: ${btn.title}`;
-      playSyllable(key, state.speed);
-    });
-  });
-
-  body.querySelectorAll('[data-trap-play]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const text = btn.dataset.trapPlay;
-      speakChinese(text, { speed: state.speed });
-    });
-  });
-
-  renderGroup();
-  renderDetail();
-  mountArticulationGuide(body.querySelector('#l1-articulation-guide'), {
-    getSpeed: () => state.speed
-  });
-}
-
-// УРОК 2: Шкала Чжао + Квартеты + Живой микрофон
-function renderLesson2(body, state, showToast, refreshChrome) {
-  let activeQuartet = 0;
-
-  body.innerHTML = `
-    <div class="card stack">
-      <strong>1. Квартет тонов (прочувствуйте разницу смысла)</strong>
-      <div class="row wrap" id="l2-quartet-tabs">
-        ${TONE_QUARTETS.map((q, i) => `
-          <button type="button" class="chip ${i === 0 ? 'active' : ''}" data-q="${i}">Слог ${q.base}</button>
-        `).join('')}
-      </div>
-      <div id="l2-quartet-grid" class="grid-2"></div>
-    </div>
-
-    <div class="card stack">
-      <div class="row-between">
-        <strong>2. Шкала Чжао и живой микрофон</strong>
-        <span class="tag tag-jade">五度标记法</span>
-      </div>
-      <div id="l2-pitch-lab"></div>
-    </div>
-  `;
-
-  const grid = body.querySelector('#l2-quartet-grid');
-
-  function renderQuartet() {
-    const q = TONE_QUARTETS[activeQuartet];
-    grid.innerHTML = q.items.map((item) => `
-      <button type="button" class="syllable-btn" data-q-hanzi="${item.hanzi}" data-q-py="${item.py}">
-        <span class="hanzi-md tone-${item.tone}">${item.hanzi}</span>
-        <strong class="tone-${item.tone}">${item.py}</strong>
-        <span>${item.tone}-й тон · ${item.meaning}</span>
-      </button>
-    `).join('');
-
-    grid.querySelectorAll('[data-q-hanzi]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const py = btn.dataset.qPy;
-        speakChinese(py, { speed: state.speed });
-      });
-    });
-  }
-
-  body.querySelector('#l2-quartet-tabs').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-q]');
-    if (!btn) return;
-    activeQuartet = Number(btn.dataset.q);
-    body.querySelectorAll('#l2-quartet-tabs .chip').forEach((c) => c.classList.remove('active'));
-    btn.classList.add('active');
-    renderQuartet();
-  });
-
-  renderQuartet();
-  const stopLab = createPitchLab(body.querySelector('#l2-pitch-lab'), {
-    onTonePracticed: () => {
-      addXp(state, 3, 'phonetics', 4);
-      refreshChrome();
-    }
-  });
-
-  return stopLab;
-}
-
-// УРОК 3: Матрица 20 пар тонов + Сандхи
-function renderLesson3(body, state, showToast) {
-  let selectedPair = TONE_PAIRS_MATRIX[1]; // 中国 (1+2)
-
-  body.innerHTML = `
-    <div class="card stack">
-      <div class="row-between">
-        <strong>1. Матрица 20 пар тонов (Hacking Chinese)</strong>
-        <span class="tag">4 × 5</span>
-      </div>
-      <p class="small muted">
-        Большинство слов в китайском двусложные. Тренируйте именно <strong>переход</strong> между двумя тонами — нажмите на любую ячейку матрицы.
-      </p>
-      <div class="tone-matrix" id="l3-matrix">
-        ${TONE_PAIRS_MATRIX.map((p, idx) => `
-          <button type="button" class="matrix-cell ${idx === 1 ? 'selected' : ''}" data-pidx="${idx}">
-            <span class="pair-code">${p.t1}+${p.t2}</span>
-            <span class="hanzi">${p.hanzi}</span>
-          </button>
-        `).join('')}
-      </div>
-      <div id="l3-pair-detail" class="card-soft stack-sm"></div>
-    </div>
-
-    <div class="card stack">
-      <strong>2. Сандхи тонов (как звучит на самом деле)</strong>
-      ${TONE_SANDHI_RULES.map((r) => `
-        <div class="card-soft stack-sm">
-          <strong>${r.title}</strong>
-          <div class="row-between">
-            <div>
-              <span class="hanzi-md">${r.example}</span>
-              <span class="small muted"> пишется <b>${r.written}</b> → звучит <b style="color:var(--primary)">${r.spoken}</b></span>
-            </div>
-            <button type="button" class="btn btn-outline btn-sm" data-sandhi-say="${r.example}" aria-label="Произнести">${icon('volume', 14)}</button>
-          </div>
-          <p class="small muted">${r.explain}</p>
-        </div>
-      `).join('')}
-    </div>
-  `;
-
-  const detail = body.querySelector('#l3-pair-detail');
-
-  function renderPairDetail() {
-    detail.innerHTML = `
-      <div class="row-between">
-        <div>
-          <span class="hanzi-md">${selectedPair.hanzi}</span>
-          <strong style="margin-left:8px">${selectedPair.py}</strong>
-          <span class="muted">— ${selectedPair.meaning}</span>
-        </div>
-        <span class="tag tag-primary">Пара ${selectedPair.t1} + ${selectedPair.t2}</span>
-      </div>
-      <p class="small muted">${selectedPair.note}</p>
-      <div class="grid-2">
-        <button type="button" class="btn btn-primary btn-sm" id="l3-play-pair">${icon('volume', 14)} Произнести</button>
-        <button type="button" class="btn btn-outline btn-sm" id="l3-save-pair">${icon('bookmark', 14)} В тетрадь</button>
-      </div>
-    `;
-
-    detail.querySelector('#l3-play-pair').addEventListener('click', () => {
-      speakChinese(selectedPair.hanzi, { speed: state.speed, pinyinHint: selectedPair.py });
-    });
-
-    detail.querySelector('#l3-save-pair').addEventListener('click', () => {
-      const res = addWordToNotebook(state, {
-        char: selectedPair.hanzi,
-        py: selectedPair.py,
-        tone: selectedPair.t1,
-        ru: selectedPair.meaning,
-        mnemonic: `Пара тонов ${selectedPair.t1}+${selectedPair.t2}: ${selectedPair.note}`
-      });
-      showToast(res.added ? `«${selectedPair.hanzi}» добавлено в тетрадь` : 'Слово уже есть в тетради');
-    });
-  }
-
-  body.querySelector('#l3-matrix').addEventListener('click', (e) => {
-    const cell = e.target.closest('[data-pidx]');
-    if (!cell) return;
-    const idx = Number(cell.dataset.pidx);
-    selectedPair = TONE_PAIRS_MATRIX[idx];
-    body.querySelectorAll('#l3-matrix .matrix-cell').forEach((c) => c.classList.remove('selected'));
-    cell.classList.add('selected');
-    renderPairDetail();
-    speakChinese(selectedPair.hanzi, { speed: state.speed, pinyinHint: selectedPair.py });
-  });
-
-  body.querySelectorAll('[data-sandhi-say]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      speakChinese(btn.dataset.sandhiSay, { speed: state.speed });
-    });
-  });
-
-  renderPairDetail();
-}
-
-// УРОК 4: 8 базовых черт, 6 правил, прописи 田字格 и 12 ключей
-function renderLesson4(body, state, showToast, refreshChrome) {
-  body.innerHTML = `
-    <div class="card stack">
-      <strong>1. Пропись иероглифов на сетке 田字格</strong>
-      <p class="small muted">Выберите иероглиф, посмотрите порядок черт или обведите пальцем по сетке.</p>
-      <div id="l4-hanzi-pad"></div>
-    </div>
-
-    <div class="card stack">
-      <strong>2. 8 базовых черт (永字八法)</strong>
-      <div class="grid-2">
-        ${BASIC_STROKES.map((s) => `
-          <div class="card-soft stack-sm" style="padding:10px">
-            <div class="row-between">
-              <span class="hanzi-md" style="color:var(--primary)">${s.char}</span>
-              <span class="small"><strong>${s.ru}</strong></span>
-            </div>
-            <span class="small muted">${s.name} · ${s.dir}</span>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="card stack">
-      <strong>3. 6 главных правил порядка черт (笔顺规则)</strong>
-      ${STROKE_ORDER_RULES.map((r, i) => `
-        <div class="row-between card-soft" style="padding:10px">
-          <div class="small"><strong>${i + 1}.</strong> ${r.rule}</div>
-          <span class="tag">${r.ex} · ${r.py}</span>
-        </div>
-      `).join('')}
-    </div>
-
-    <div class="card stack">
-      <strong>4. Ключи-подсказки (部首)</strong>
-      <p class="small muted">Ключ внутри иероглифа подсказывает его тему (вода, человек, рот, сердце).</p>
-      <div class="stack-sm">
-        ${KEY_RADICALS.map((rad) => `
-          <div class="row-between card-soft" style="padding:10px">
-            <div class="row">
-              <span class="hanzi-md" style="min-width:34px; color:var(--primary)">${rad.rad}</span>
-              <div class="stack-sm" style="gap:1px">
-                <strong class="small">${rad.name} (${rad.py}) — ${rad.meaning}</strong>
-                <span class="small muted">Примеры: ${rad.examples}</span>
-              </div>
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-  `;
-
-  return createHanziPad(body.querySelector('#l4-hanzi-pad'), {
-    speed: state.speed,
-    onCharacterPracticed: (item, offlineNote) => {
-      if (offlineNote) {
-        showToast(`Анимация недоступна офлайн — обведите «${item.char}» по правилу: ${item.rule}`);
-        return;
-      }
-      addXp(state, 5, 'hanzi', 6);
-      refreshChrome();
-      showToast(`Пропись «${item.char}» засчитана! +5 XP`);
-    }
-  });
-}
-
-// УРОК 5: База HSK 1 + Снятие костылей
-function renderLesson5(body, state, showToast, refreshChrome) {
-  let crutchMode = 'all'; // 'all' | 'pinyin' | 'hanzi'
-  let revealedIds = new Set();
-
-  body.innerHTML = `
-    <div class="card stack">
-      <div class="row-between">
-        <strong>Режим снятия костылей</strong>
-        <span class="tag tag-jade">HSK 1</span>
-      </div>
-      <div class="segmented" id="l5-crutch-tabs">
-        <button type="button" class="active" data-mode="all">Всё видно</button>
-        <button type="button" data-mode="pinyin">Без перевода</button>
-        <button type="button" data-mode="hanzi">Только иероглиф</button>
-      </div>
-      <p class="small muted">Когда слова знакомы, переключайтесь на «Только иероглиф» — нажатие откроет подсказку.</p>
-    </div>
-
-    <div class="card stack">
-      <strong>Ключевые слова HSK 1 (${HSK1_VOCAB.length})</strong>
-      <div id="l5-vocab-list" class="stack-sm"></div>
-    </div>
-
-    <div class="card stack">
-      <strong>Базовая грамматика HSK 1</strong>
-      ${HSK1_GRAMMAR.map((g) => `
-        <div class="card-soft stack-sm">
-          <strong>${g.title}</strong>
-          <span class="tag tag-indigo" style="align-self:flex-start">${g.formula}</span>
-          <div class="row-between">
-            <div>
-              <span class="hanzi-md">${g.example}</span>
-              <div class="small"><b>${g.py}</b> — ${g.ru}</div>
-            </div>
-            <button type="button" class="btn btn-outline btn-sm" data-say-ex="${g.example}" aria-label="Произнести пример">${icon('volume', 14)}</button>
-          </div>
-          <p class="small muted">${g.note}</p>
-        </div>
-      `).join('')}
-    </div>
-  `;
-
-  const vocabList = body.querySelector('#l5-vocab-list');
-
-  function renderVocab() {
-    vocabList.innerHTML = HSK1_VOCAB.map((w) => {
-      const revealed = revealedIds.has(w.id);
-      const showPy = crutchMode === 'all' || crutchMode === 'pinyin' || revealed;
-      const showRu = crutchMode === 'all' || revealed;
-      return `
-        <div class="card-soft stack-sm" style="padding:11px">
-          <div class="row-between">
-            <div class="row" style="min-width:0">
-              <span class="hanzi-md tone-${w.tone}" style="min-width:44px">${w.char}</span>
-              <div class="stack-sm" style="gap:2px; min-width:0">
-                <div>
-                  ${showPy ? `<strong>${w.py}</strong>` : '<span class="muted">[пиньинь скрыт]</span>'}
-                  <span class="tag" style="margin-left:4px">${w.pos}</span>
-                </div>
-                <div class="small">${showRu ? w.ru : '<span class="muted">нажмите «Подсказка»</span>'}</div>
-              </div>
-            </div>
-            <div class="row">
-              ${crutchMode !== 'all' && !revealed ? `<button type="button" class="btn btn-ghost btn-sm" data-reveal="${w.id}" aria-label="Показать подсказку">${icon('eye', 15)}</button>` : ''}
-              <button type="button" class="btn btn-outline btn-sm" data-say-word="${w.id}" aria-label="Произнести слово">${icon('volume', 14)}</button>
-              <button type="button" class="btn btn-outline btn-sm" data-save-word="${w.id}" title="Добавить в тетрадь" aria-label="Добавить в тетрадь">${icon('bookmark', 14)}</button>
-            </div>
-          </div>
-          ${w.breakdown ? `<div class="small muted">Разбор: ${w.breakdown}</div>` : ''}
-        </div>
-      `;
-    }).join('');
-
-    vocabList.querySelectorAll('[data-say-word]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const w = HSK1_VOCAB.find((x) => x.id === btn.dataset.sayWord);
-        speakChinese(w.char, { speed: state.speed, pinyinHint: w.py });
-      });
-    });
-
-    vocabList.querySelectorAll('[data-save-word]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const w = HSK1_VOCAB.find((x) => x.id === btn.dataset.saveWord);
-        const res = addWordToNotebook(state, w);
-        refreshChrome();
-        showToast(res.added ? `«${w.char}» добавлено в тетрадь и SRS` : 'Уже в тетради');
-      });
-    });
-
-    vocabList.querySelectorAll('[data-reveal]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        revealedIds.add(btn.dataset.reveal);
-        renderVocab();
-      });
-    });
-  }
-
-  body.querySelector('#l5-crutch-tabs').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-mode]');
-    if (!btn) return;
-    crutchMode = btn.dataset.mode;
-    revealedIds = new Set();
-    body.querySelectorAll('#l5-crutch-tabs button').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    renderVocab();
-  });
-
-  body.querySelectorAll('[data-say-ex]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      speakChinese(btn.dataset.sayEx, { speed: state.speed });
-    });
-  });
-
-  renderVocab();
-}
-
-// УРОК 6: Контекстные мини-диалоги (80/20)
-function renderLesson6(body, state, showToast, refreshChrome) {
-  let showPinyin = true;
-  let selectedToken = null;
-
-  function render() {
-    body.innerHTML = `
-      <div class="card row-between">
-        <div>
-          <strong>Подсказка пиньиня в тексте</strong>
-          <div class="small muted">Отключите пиньинь, когда запомните фразы</div>
-        </div>
-        <button type="button" class="btn btn-outline btn-sm" id="l6-toggle-py">
-          ${showPinyin ? 'Скрыть пиньинь' : 'Показать пиньинь'}
-        </button>
-      </div>
-
-      ${selectedToken ? `
-        <div class="card hero-card stack-sm" id="l6-token-inspector">
-          <div class="row-between">
-            <div>
-              <span class="hanzi-md">${selectedToken.char}</span>
-              <strong style="margin-left:8px">${selectedToken.py}</strong>
-              <span class="muted">— ${selectedToken.ru}</span>
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn-outline btn-sm" id="l6-say-token" aria-label="Произнести">${icon('volume', 14)}</button>
-              <button type="button" class="btn btn-primary btn-sm" id="l6-save-token">${icon('bookmark', 14)} В тетрадь</button>
-            </div>
-          </div>
         </div>
       ` : ''}
 
-      ${HSK1_DIALOGUES.map((dlg) => `
-        <section class="card stack">
-          <div class="row-between">
-            <strong>${dlg.title}</strong>
-            <span class="tag tag-jade">${dlg.level}</span>
-          </div>
-          <div class="stack-sm">
-            ${dlg.lines.map((line, lIdx) => `
-              <div class="dialogue-line">
-                <div class="row-between">
-                  <span class="dialogue-speaker">${line.speaker}</span>
-                  <button type="button" class="btn btn-ghost btn-sm" data-say-line="${dlg.id}:${lIdx}">${icon('volume', 14)} Реплика</button>
-                </div>
-                <div class="row wrap" style="gap:4px">
-                  ${line.tokens.map((tok, tIdx) => `
-                    <button type="button" class="word-chip-inline" data-tok="${dlg.id}:${lIdx}:${tIdx}">
-                      <span class="hanzi">${tok.char}</span>
-                      ${showPinyin ? `<span class="py">${tok.py}</span>` : ''}
+      <div class="row-between" style="padding-top:4px">
+        ${block.number > 1 ? `<button type="button" class="btn btn-outline btn-sm" id="btn-prev-block">${icon('back', 14)} Блок ${block.number - 1}</button>` : '<span></span>'}
+        ${block.number < BLOCKS.length ? `<button type="button" class="btn btn-outline btn-sm" id="btn-next-block">Блок ${block.number + 1} ${icon('arrowRight', 14)}</button>` : '<span></span>'}
+      </div>
+    </div>
+  `;
+
+  container.querySelector('#btn-back-blocks').addEventListener('click', () => setActiveBlock(null));
+
+  container.querySelectorAll('[data-topic-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.locked === '1') {
+        showToast('Включён строгий режим: сначала завершите тест предыдущей темы.');
+        return;
+      }
+      setActiveLesson(btn.dataset.topicId);
+    });
+  });
+
+  const testBtn = container.querySelector('#btn-start-block-test');
+  if (testBtn) {
+    testBtn.addEventListener('click', () => setActiveBlockTest(block.id));
+  }
+
+  const prevBtn = container.querySelector('#btn-prev-block');
+  if (prevBtn) prevBtn.addEventListener('click', () => setActiveBlock(`block-${block.number - 1}`));
+
+  const nextBtn = container.querySelector('#btn-next-block');
+  if (nextBtn) nextBtn.addEventListener('click', () => setActiveBlock(`block-${block.number + 1}`));
+}
+
+// Экран итоговой проверки знаний блока
+function renderBlockFinalTestView(container, ctx) {
+  const { state, activeBlockTestId, setActiveBlockTest, setActiveBlock, refreshChrome, showToast } = ctx;
+  const block = getBlockById(activeBlockTestId);
+  const test = BLOCK_FINAL_TESTS[activeBlockTestId];
+  if (!block || !test) {
+    setActiveBlockTest(null);
+    return;
+  }
+
+  const answers = new Array(test.questions.length).fill(-1);
+  let submitted = false;
+
+  function render() {
+    let score = 0;
+    const wrongItems = [];
+    if (submitted) {
+      test.questions.forEach((q, i) => {
+        if (answers[i] === q.correctIndex) score += 1;
+        else wrongItems.push(q);
+      });
+    }
+    const total = test.questions.length;
+    const pct = total ? Math.round((score / total) * 100) : 0;
+
+    container.innerHTML = `
+      <div class="stack">
+        <div class="row-between">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-back-to-block">
+            ${icon('back', 15)} Блок ${block.number}
+          </button>
+          <span class="tag tag-primary">Итоговый тест</span>
+        </div>
+
+        <div class="card hero-card stack-sm">
+          <h2>${escapeHtml(test.title)}</h2>
+          <p class="small muted">${escapeHtml(test.subtitle)}. Минимум для зачёта — ${test.passScorePct}%.</p>
+        </div>
+
+        ${test.questions.map((q, qi) => {
+          const picked = answers[qi];
+          const isRight = submitted && picked === q.correctIndex;
+          return `
+            <div class="card stack-sm">
+              <div class="row-between">
+                <span class="small muted"><strong>Вопрос ${qi + 1} из ${total}</strong> · Тема ${escapeHtml(q.topicNumber || '')}</span>
+                ${q.audio ? `<button type="button" class="btn btn-outline btn-sm" data-ft-audio="${escapeHtml(q.audio)}">${icon('volume', 14)} Послушать</button>` : ''}
+              </div>
+              <strong>${escapeHtml(q.prompt)}</strong>
+              <div class="stack-sm">
+                ${q.options.map((opt, oi) => {
+                  let cls = 'btn btn-outline btn-sm';
+                  if (!submitted && picked === oi) cls = 'btn btn-primary btn-sm';
+                  if (submitted) {
+                    if (oi === q.correctIndex) cls = 'btn btn-jade btn-sm';
+                    else if (picked === oi) cls = 'btn btn-danger btn-sm';
+                  }
+                  return `
+                    <button type="button" class="${cls}" style="justify-content:flex-start; text-align:left" data-ft-q="${qi}" data-ft-opt="${oi}" ${submitted ? 'disabled' : ''}>
+                      ${escapeHtml(opt)}
                     </button>
-                  `).join('')}
+                  `;
+                }).join('')}
+              </div>
+              ${submitted ? `
+                <div class="small" style="color:${isRight ? 'var(--jade)' : 'var(--danger)'}">
+                  <strong>${isRight ? 'Верно.' : 'Ошибка.'}</strong> ${escapeHtml(q.explain || '')}
                 </div>
-                <div class="small">${line.ru}</div>
-                <div class="small muted">${line.sandhi}</div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+
+        ${!submitted ? `
+          <button type="button" class="btn btn-primary btn-block" id="btn-submit-final-test">
+            Завершить итоговую проверку
+          </button>
+        ` : `
+          <div class="card hero-card stack">
+            <div class="row-between">
+              <strong>Результат: ${score} из ${total} (${pct}%)</strong>
+              <span class="status-badge ${pct >= test.passScorePct ? 'status-done' : 'status-active'}">
+                ${pct >= test.passScorePct ? 'Блок зачтён!' : 'Нужно повторить'}
+              </span>
+            </div>
+            <p class="small muted">
+              ${wrongItems.length > 0
+                ? `Ошибок: ${wrongItems.length}. Они добавлены в «Тренажёры → Повторение ошибок».`
+                : 'Безупречный результат! Все темы блока усвоены отлично.'}
+            </p>
+            <div class="grid-2">
+              <button type="button" class="btn btn-outline" id="btn-retry-final">Пройти снова</button>
+              <button type="button" class="btn btn-primary" id="btn-finish-final">
+                ${block.number < BLOCKS.length ? `К Блоку ${block.number + 1} →` : 'К карте блоков →'}
+              </button>
+            </div>
+          </div>
+        `}
+      </div>
+    `;
+
+    container.querySelector('#btn-back-to-block').addEventListener('click', () => setActiveBlockTest(null));
+
+    container.querySelectorAll('[data-ft-audio]').forEach((btn) => {
+      btn.addEventListener('click', () => speakChinese(btn.dataset.ftAudio, { speed: state.speed }));
+    });
+
+    if (!submitted) {
+      container.querySelectorAll('[data-ft-q]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const qi = Number(btn.dataset.ftQ);
+          const oi = Number(btn.dataset.ftOpt);
+          answers[qi] = oi;
+          render();
+        });
+      });
+
+      container.querySelector('#btn-submit-final-test').addEventListener('click', () => {
+        if (answers.some((a) => a < 0)) {
+          showToast('Ответьте на все вопросы перед проверкой');
+          return;
+        }
+        submitted = true;
+        const missed = test.questions.filter((q, i) => answers[i] !== q.correctIndex);
+        const rightCount = total - missed.length;
+        recordBlockTestResult(state, block.id, rightCount, total, missed);
+        refreshChrome();
+        render();
+      });
+    } else {
+      container.querySelector('#btn-retry-final').addEventListener('click', () => {
+        answers.fill(-1);
+        submitted = false;
+        render();
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      });
+      container.querySelector('#btn-finish-final').addEventListener('click', () => {
+        if (block.number < BLOCKS.length) setActiveBlock(`block-${block.number + 1}`);
+        else setActiveBlock(null);
+      });
+    }
+  }
+
+  render();
+}
+
+// УРОВЕНЬ 3: Полноценный шаблон учебной темы (строго 9 частей)
+function renderTopicDetail(container, topic, ctx) {
+  const { state, setActiveLesson, setActiveBlockTest, refreshChrome, showToast } = ctx;
+  const block = getBlockById(topic.blockId);
+  const nextTopic = getNextTopic(topic.id);
+  let hidePinyin = false;
+
+  const existingQuiz = state.topicQuizResults[topic.id];
+  const quizAnswers = new Array((topic.quiz || []).length).fill(-1);
+  let quizSubmitted = false;
+  let lastQuizSummary = null;
+
+  const bookmarked = isTopicBookmarked(state, topic.id);
+
+  container.innerHTML = `
+    <div class="stack">
+      <div class="row-between">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-back-block-topics">
+          ${icon('back', 15)} Блок ${block ? block.number : ''}
+        </button>
+        <div class="row">
+          <button type="button" class="star-btn ${bookmarked ? 'active' : ''}" id="btn-topic-bookmark" title="Добавить правило в закладки">
+            ${icon('bookmark', 14)} <span class="small" style="margin-left:4px">${bookmarked ? 'В закладках' : 'В закладки'}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 1. НАЗВАНИЕ И ЦЕЛЬ ТЕМЫ -->
+      <section class="card hero-card stack-sm" aria-label="Название и цель темы">
+        <div class="row-between">
+          <span class="tag tag-primary">Тема ${escapeHtml(topic.number)} · ${escapeHtml(block ? block.title : '')}</span>
+          ${existingQuiz?.passed ? `<span class="status-badge status-done">${icon('check', 12)} Пройдено (${existingQuiz.bestPct}%)</span>` : ''}
+        </div>
+        <h2>${escapeHtml(topic.title)}</h2>
+        <p class="muted">${escapeHtml(topic.goal)}</p>
+        ${(topic.outcomes || []).length ? `
+          <div class="card-soft stack-sm" style="margin-top:4px">
+            <strong class="small">Чему вы научитесь в этой теме:</strong>
+            <ul class="theory-list">
+              ${topic.outcomes.map((o) => `<li>${escapeHtml(o)}</li>`).join('')}
+            </ul>
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- 2. ПОДРОБНЫЙ КОНСПЕКТ -->
+      <section class="card stack" aria-label="Подробный конспект">
+        <div class="row-between">
+          <strong>Подробный конспект</strong>
+          <span class="tag">Теория</span>
+        </div>
+        ${(topic.theory || []).map((sec) => `
+          <div class="stack-sm">
+            <strong style="font-size:15px">${escapeHtml(sec.heading)}</strong>
+            ${(sec.paragraphs || []).map((p) => `<p class="theory-paragraph">${escapeHtml(p)}</p>`).join('')}
+          </div>
+        `).join('')}
+      </section>
+
+      <!-- 3. ПРИМЕРЫ С ОБЪЯСНЕНИЕМ И РАЗБОРОМ -->
+      ${(topic.examples || []).length ? `
+        <section class="card stack" aria-label="Примеры">
+          <div class="row-between">
+            <strong>Примеры и разбор</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-topic-pinyin">
+              ${icon('eye', 14)} Скрыть Pinyin
+            </button>
+          </div>
+          <div class="stack">
+            ${topic.examples.map((ex, idx) => `
+              <div class="card-soft stack-sm">
+                <div class="row-between" style="align-items:flex-start">
+                  <div>
+                    <div class="hanzi-md">${escapeHtml(ex.hanzi)}</div>
+                    <div class="small topic-py-text" style="font-weight:700; margin-top:2px">${escapeHtml(ex.py)}</div>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" data-ex-say="${idx}" aria-label="Произнести пример">
+                    ${icon('volume', 15)}
+                  </button>
+                </div>
+                <div>${escapeHtml(ex.ru)}</div>
+                ${ex.highlight ? `<div><span class="example-highlight">Правило: ${escapeHtml(ex.highlight)}</span></div>` : ''}
+                ${(ex.breakdown || []).length ? `
+                  <div class="breakdown-chips">
+                    ${ex.breakdown.map((b) => `
+                      <span class="breakdown-chip">
+                        <b>${escapeHtml(b.hanzi)}</b>
+                        <span class="topic-py-inline"> (${escapeHtml(b.py)})</span> — ${escapeHtml(b.ru)}
+                      </span>
+                    `).join('')}
+                  </div>
+                ` : ''}
               </div>
             `).join('')}
           </div>
         </section>
-      `).join('')}
-    `;
+      ` : ''}
 
-    body.querySelector('#l6-toggle-py').addEventListener('click', () => {
-      showPinyin = !showPinyin;
-      render();
-    });
+      <!-- 4. ТАБЛИЦЫ, СЛОВА, ДИАЛОГ И ВИЗУАЛЬНЫЕ МОДУЛИ -->
+      ${(topic.tables || []).length ? `
+        <section class="card stack" aria-label="Таблицы и схемы">
+          <strong>Таблицы и схемы</strong>
+          ${topic.tables.map((tbl) => `
+            <div class="stack-sm">
+              <div class="small muted"><strong>${escapeHtml(tbl.title)}</strong></div>
+              <div class="topic-table-wrap">
+                <table class="topic-table">
+                  <thead>
+                    <tr>${tbl.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr>
+                  </thead>
+                  <tbody>
+                    ${tbl.rows.map((row) => `
+                      <tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `).join('')}
+        </section>
+      ` : ''}
 
-    if (selectedToken) {
-      body.querySelector('#l6-say-token').addEventListener('click', () => {
-        speakChinese(selectedToken.char, { speed: state.speed });
-      });
-      body.querySelector('#l6-save-token').addEventListener('click', () => {
-        const res = addWordToNotebook(state, selectedToken);
-        refreshChrome();
-        showToast(res.added ? `«${selectedToken.char}» сохранено в тетрадь` : 'Уже в тетради');
-      });
-    }
+      <div id="topic-special-widgets" class="stack"></div>
 
-    body.querySelectorAll('[data-say-line]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const [dId, lIdx] = btn.dataset.sayLine.split(':');
-        const dlg = HSK1_DIALOGUES.find((d) => d.id === dId);
-        const line = dlg.lines[Number(lIdx)];
-        speakChinese(line.fullText, { speed: state.speed });
-      });
-    });
+      ${(topic.vocab || []).length ? `
+        <section class="card stack" aria-label="Слова темы">
+          <div class="row-between">
+            <strong>Слова темы (${topic.vocab.length})</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-add-all-vocab">
+              ${icon('plus', 14)} Все в словарь
+            </button>
+          </div>
+          <div class="stack-sm">
+            ${topic.vocab.map((w, vi) => {
+              const saved = state.notebookWords.some((nw) => nw.char === w.char && nw.py === w.py);
+              return `
+                <div class="card-soft stack-sm">
+                  <div class="row-between">
+                    <div>
+                      <span class="hanzi-md tone-${w.tone || 1}">${escapeHtml(w.char)}</span>
+                      <strong class="topic-py-text" style="margin-left:8px">${escapeHtml(w.py)}</strong>
+                    </div>
+                    <div class="row">
+                      <button type="button" class="btn btn-outline btn-sm" data-vocab-say="${vi}" aria-label="Произнести слово">${icon('volume', 14)}</button>
+                      <button type="button" class="btn ${saved ? 'btn-jade' : 'btn-outline'} btn-sm" data-vocab-save="${vi}">
+                        ${saved ? `${icon('check', 13)} В словаре` : `${icon('plus', 13)} В словарь`}
+                      </button>
+                    </div>
+                  </div>
+                  <div><strong>${escapeHtml(w.ru)}</strong> ${w.breakdown ? `<span class="small muted">· ${escapeHtml(w.breakdown)}</span>` : ''}</div>
+                  ${w.example ? `<div class="small muted">${escapeHtml(w.example)} <span class="topic-py-inline">(${escapeHtml(w.examplePy || '')})</span> — ${escapeHtml(w.exampleRu || '')}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      ` : ''}
 
-    body.querySelectorAll('[data-tok]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const [dId, lIdx, tIdx] = btn.dataset.tok.split(':');
-        const dlg = HSK1_DIALOGUES.find((d) => d.id === dId);
-        const tok = dlg.lines[Number(lIdx)].tokens[Number(tIdx)];
-        selectedToken = tok;
-        speakChinese(tok.char, { speed: state.speed });
-        render();
+      ${topic.dialogue ? renderDialogueSectionHtml(topic.dialogue) : ''}
+
+      <!-- 5. БЛОК «ЗАПОМНИ» -->
+      ${(topic.remember || []).length ? `
+        <section class="card stack-sm" aria-label="Запомни">
+          <div class="row-between">
+            <strong>Блок «Запомни»</strong>
+            <span class="tag tag-jade">Главное</span>
+          </div>
+          <div class="theory-cheatsheet">
+            <ul class="theory-list">
+              ${topic.remember.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}
+            </ul>
+          </div>
+        </section>
+      ` : ''}
+
+      <!-- 6. ТИПИЧНЫЕ ОШИБКИ -->
+      ${(topic.mistakes || []).length ? `
+        <section class="card stack" aria-label="Типичные ошибки">
+          <strong>Типичные ошибки новичков</strong>
+          ${topic.mistakes.map((m) => `
+            <div class="mistake-card">
+              <div class="mistake-wrong"><strong>Неправильно:</strong> ${escapeHtml(m.wrong)}</div>
+              <div class="mistake-right"><strong>Правильно:</strong> ${escapeHtml(m.right)}</div>
+              ${m.why ? `<div class="small"><strong>Почему:</strong> ${escapeHtml(m.why)}</div>` : ''}
+              ${m.tip ? `<div class="small muted"><strong>Как запомнить:</strong> ${escapeHtml(m.tip)}</div>` : ''}
+            </div>
+          `).join('')}
+        </section>
+      ` : ''}
+
+      <!-- 7. ПРАКТИЧЕСКИЕ УПРАЖНЕНИЯ -->
+      <section class="card stack" id="topic-exercises-section" aria-label="Практические упражнения">
+        <div class="row-between">
+          <strong>Практические упражнения</strong>
+          <span class="tag">Тренировка</span>
+        </div>
+        <div id="topic-exercises-mount" class="stack"></div>
+      </section>
+
+      <!-- 8. КОНТРОЛЬНЫЙ ТЕСТ (ПРОВЕРКА ЗНАНИЙ) -->
+      <section class="card stack" id="topic-quiz-section" aria-label="Контрольный тест">
+        <div class="row-between">
+          <strong>Проверка знаний по теме</strong>
+          <span class="tag tag-primary">${(topic.quiz || []).length} вопросов</span>
+        </div>
+        <p class="small muted">Ответьте на контрольные вопросы (минимум 60% верных ответов), чтобы завершить тему и автоматически добавить её слова в «Мой словарь».</p>
+        <div id="topic-quiz-mount" class="stack"></div>
+      </section>
+
+      <!-- 9. ИТОГ ТЕМЫ -->
+      <section class="card hero-card stack" id="topic-summary-section" aria-label="Итог темы"></section>
+    </div>
+  `;
+
+  container.querySelector('#btn-back-block-topics').addEventListener('click', () => {
+    setActiveLesson(null);
+  });
+
+  // Закладки правил темы
+  const bmBtn = container.querySelector('#btn-topic-bookmark');
+  bmBtn.addEventListener('click', () => {
+    const added = toggleBookmark(state, topic);
+    bmBtn.classList.toggle('active', added);
+    bmBtn.innerHTML = `${icon('bookmark', 14)} <span class="small" style="margin-left:4px">${added ? 'В закладках' : 'В закладки'}</span>`;
+    showToast(added ? 'Правило добавлено в закладки' : 'Удалено из закладок');
+  });
+
+  // Переключатель скрытия Pinyin в примерах/словах/диалоге
+  const togglePyBtn = container.querySelector('#btn-toggle-topic-pinyin');
+  if (togglePyBtn) {
+    togglePyBtn.addEventListener('click', () => {
+      hidePinyin = !hidePinyin;
+      container.querySelectorAll('.topic-py-text, .topic-py-inline').forEach((el) => {
+        el.classList.toggle('hidden', hidePinyin);
       });
+      togglePyBtn.innerHTML = hidePinyin ? `${icon('eyeOff', 14)} Показать Pinyin` : `${icon('eye', 14)} Скрыть Pinyin`;
     });
   }
 
-  render();
+  // Озвучка примеров
+  container.querySelectorAll('[data-ex-say]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ex = topic.examples[Number(btn.dataset.exSay)];
+      if (ex) speakChinese(ex.hanzi, { speed: state.speed, pinyinHint: ex.py });
+    });
+  });
+
+  // Озвучка и сохранение слов темы
+  container.querySelectorAll('[data-vocab-say]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const w = topic.vocab[Number(btn.dataset.vocabSay)];
+      if (w) speakChinese(w.char, { speed: state.speed, pinyinHint: w.py });
+    });
+  });
+
+  container.querySelectorAll('[data-vocab-save]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const w = topic.vocab[Number(btn.dataset.vocabSave)];
+      if (!w) return;
+      const res = addWordToNotebook(state, { ...w, blockId: topic.blockId, topicId: topic.id });
+      btn.className = 'btn btn-jade btn-sm';
+      btn.innerHTML = `${icon('check', 13)} В словаре`;
+      refreshChrome();
+      showToast(res.added ? `«${w.char}» добавлено в словарь` : 'Слово уже в словаре');
+    });
+  });
+
+  const addAllBtn = container.querySelector('#btn-add-all-vocab');
+  if (addAllBtn) {
+    addAllBtn.addEventListener('click', () => {
+      let count = 0;
+      (topic.vocab || []).forEach((w) => {
+        const res = addWordToNotebook(state, { ...w, blockId: topic.blockId, topicId: topic.id });
+        if (res.added) count += 1;
+      });
+      container.querySelectorAll('[data-vocab-save]').forEach((b) => {
+        b.className = 'btn btn-jade btn-sm';
+        b.innerHTML = `${icon('check', 13)} В словаре`;
+      });
+      refreshChrome();
+      showToast(count > 0 ? `Добавлено новых слов: ${count}` : 'Все слова темы уже в словаре');
+    });
+  }
+
+  // Диалог: озвучка и практическая ситуация
+  if (topic.dialogue) {
+    container.querySelectorAll('[data-dlg-say]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const line = topic.dialogue.lines[Number(btn.dataset.dlgSay)];
+        if (line) speakChinese(line.hanzi, { speed: state.speed, pinyinHint: line.py });
+      });
+    });
+    const revealDlgBtn = container.querySelector('#btn-reveal-dialogue-answer');
+    const ansBox = container.querySelector('#dialogue-suggested-answer');
+    if (revealDlgBtn && ansBox) {
+      revealDlgBtn.addEventListener('click', () => {
+        ansBox.classList.toggle('hidden');
+      });
+    }
+    const sayAnsBtn = container.querySelector('#btn-say-dialogue-answer');
+    if (sayAnsBtn && topic.dialogue.suggestedAnswer) {
+      sayAnsBtn.addEventListener('click', () => {
+        speakChinese(topic.dialogue.suggestedAnswer.hanzi, {
+          speed: state.speed,
+          pinyinHint: topic.dialogue.suggestedAnswer.py
+        });
+      });
+    }
+  }
+
+  // Специализированные интерактивные виджеты (артикуляция, pitch-lab, прописи, ключи и т.д.)
+  mountSpecialTopicWidgets(
+    container.querySelector('#topic-special-widgets'),
+    topic,
+    container._cleanups,
+    state,
+    showToast,
+    refreshChrome
+  );
+
+  // Часть 7: Интерактивные упражнения
+  renderTopicExercises(container.querySelector('#topic-exercises-mount'), topic.exercises || [], state, showToast);
+
+  // Часть 8 и 9: Тест и Итог темы
+  const quizMount = container.querySelector('#topic-quiz-mount');
+  const summaryMount = container.querySelector('#topic-summary-section');
+
+  function renderQuizAndSummary() {
+    const questions = topic.quiz || [];
+    let score = 0;
+    const missed = [];
+    if (quizSubmitted) {
+      questions.forEach((q, idx) => {
+        if (quizAnswers[idx] === q.correctIndex) score += 1;
+        else missed.push(q);
+      });
+    }
+
+    quizMount.innerHTML = `
+      ${questions.map((q, qi) => {
+        const picked = quizAnswers[qi];
+        const isRight = quizSubmitted && picked === q.correctIndex;
+        return `
+          <div class="card-soft stack-sm">
+            <div class="row-between">
+              <span class="small muted"><strong>Вопрос ${qi + 1} из ${questions.length}</strong></span>
+              ${q.audio ? `<button type="button" class="btn btn-outline btn-sm" data-tq-audio="${escapeHtml(q.audio)}">${icon('volume', 14)} Аудио</button>` : ''}
+            </div>
+            <strong>${escapeHtml(q.prompt)}</strong>
+            <div class="stack-sm">
+              ${q.options.map((opt, oi) => {
+                let cls = 'btn btn-outline btn-sm';
+                if (!quizSubmitted && picked === oi) cls = 'btn btn-primary btn-sm';
+                if (quizSubmitted) {
+                  if (oi === q.correctIndex) cls = 'btn btn-jade btn-sm';
+                  else if (picked === oi) cls = 'btn btn-danger btn-sm';
+                }
+                return `
+                  <button type="button" class="${cls}" style="justify-content:flex-start; text-align:left" data-tq-idx="${qi}" data-tq-opt="${oi}" ${quizSubmitted ? 'disabled' : ''}>
+                    ${escapeHtml(opt)}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            ${quizSubmitted ? `
+              <div class="small" style="color:${isRight ? 'var(--jade)' : 'var(--danger)'}">
+                <strong>${isRight ? 'Верно.' : 'Неверно.'}</strong> ${escapeHtml(q.explain || '')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+
+      ${!quizSubmitted ? `
+        <button type="button" class="btn btn-primary btn-block" id="btn-submit-topic-quiz">
+          Проверить тест и завершить тему
+        </button>
+      ` : `
+        <div class="row-between">
+          <strong>Итог теста: ${score} из ${questions.length} (${lastQuizSummary ? lastQuizSummary.pct : 0}%)</strong>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-retry-topic-quiz">Пройти заново</button>
+        </div>
+      `}
+    `;
+
+    quizMount.querySelectorAll('[data-tq-audio]').forEach((btn) => {
+      btn.addEventListener('click', () => speakChinese(btn.dataset.tqAudio, { speed: state.speed }));
+    });
+
+    if (!quizSubmitted) {
+      quizMount.querySelectorAll('[data-tq-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          quizAnswers[Number(btn.dataset.tqIdx)] = Number(btn.dataset.tqOpt);
+          renderQuizAndSummary();
+        });
+      });
+
+      quizMount.querySelector('#btn-submit-topic-quiz').addEventListener('click', () => {
+        if (quizAnswers.some((a) => a < 0)) {
+          showToast('Ответьте на все вопросы теста');
+          return;
+        }
+        quizSubmitted = true;
+        const wrongItems = questions.filter((q, i) => quizAnswers[i] !== q.correctIndex);
+        const rightCount = questions.length - wrongItems.length;
+        lastQuizSummary = recordTopicQuizResult(state, topic, rightCount, questions.length, wrongItems);
+        refreshChrome();
+        renderQuizAndSummary();
+        if (lastQuizSummary.passed) {
+          showToast(`Тема пройдена! ${lastQuizSummary.autoAddedCount > 0 ? `+${lastQuizSummary.autoAddedCount} сл. в словарь` : ''}`);
+        } else {
+          showToast(`Набрано ${lastQuizSummary.pct}%. Повторите ошибки (нужно 60%+).`);
+        }
+      });
+    } else {
+      quizMount.querySelector('#btn-retry-topic-quiz').addEventListener('click', () => {
+        quizAnswers.fill(-1);
+        quizSubmitted = false;
+        lastQuizSummary = null;
+        renderQuizAndSummary();
+      });
+    }
+
+    // Часть 9: ИТОГ ТЕМЫ
+    const topicResult = state.topicQuizResults[topic.id];
+    const isPassed = Boolean(topicResult?.passed);
+    const sameBlockNext = nextTopic && nextTopic.blockId === topic.blockId;
+
+    summaryMount.innerHTML = `
+      <div class="row-between">
+        <strong>Итог темы ${escapeHtml(topic.number)}</strong>
+        ${isPassed
+          ? `<span class="status-badge status-done">${icon('check', 12)} Тема зачтена (${topicResult.bestPct}%)</span>`
+          : `<span class="status-badge status-idle">Тест не сдан</span>`}
+      </div>
+      ${(topic.summary?.learned || []).length ? `
+        <div class="stack-sm">
+          <div class="small"><strong>Что изучено:</strong></div>
+          <ul class="theory-list">
+            ${topic.summary.learned.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}
+          </ul>
+        </div>
+      ` : ''}
+      ${(topic.summary?.skills || []).length ? `
+        <div class="stack-sm">
+          <div class="small"><strong>Приобретённые навыки:</strong></div>
+          <ul class="theory-list">
+            ${topic.summary.skills.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+          </ul>
+        </div>
+      ` : ''}
+      ${(topic.vocab || []).length ? `
+        <div class="small muted">
+          <strong>Слова для повторения:</strong> ${(topic.vocab || []).map((v) => `${v.char} (${v.py})`).join(', ')}
+        </div>
+      ` : ''}
+      ${quizSubmitted && missed.length ? `
+        <div class="small" style="color:var(--danger)">
+          Ошибки теста (${missed.length}) сохранены в разделе «Тренажёры → Повторение ошибок».
+        </div>
+      ` : ''}
+      <div class="stack-sm" style="margin-top:4px">
+        ${isPassed ? `
+          <div class="small" style="color:var(--jade)">Можно переходить к следующему этапу!</div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-outline" id="btn-summary-back-block">К списку тем блока</button>
+            ${sameBlockNext ? `
+              <button type="button" class="btn btn-primary" id="btn-summary-next-topic">Следующая тема ${icon('arrowRight', 15)}</button>
+            ` : `
+              <button type="button" class="btn btn-primary" id="btn-summary-block-final">Итоговый тест блока ${icon('arrowRight', 15)}</button>
+            `}
+          </div>
+        ` : `
+          <div class="small muted">Чтобы разблокировать переход к следующей теме отсюда, завершите проверку знаний (шаг 8) на 60% и выше.</div>
+          <button type="button" class="btn btn-outline btn-block" disabled>
+            ${icon('lock', 14)} Следующая тема →
+          </button>
+        `}
+      </div>
+    `;
+
+    const backBlkBtn = summaryMount.querySelector('#btn-summary-back-block');
+    if (backBlkBtn) backBlkBtn.addEventListener('click', () => setActiveLesson(null));
+
+    const nextTopicBtn = summaryMount.querySelector('#btn-summary-next-topic');
+    if (nextTopicBtn && nextTopic) nextTopicBtn.addEventListener('click', () => setActiveLesson(nextTopic.id));
+
+    const blockFinalBtn = summaryMount.querySelector('#btn-summary-block-final');
+    if (blockFinalBtn && block) blockFinalBtn.addEventListener('click', () => setActiveBlockTest(block.id));
+  }
+
+  renderQuizAndSummary();
+}
+
+function renderDialogueSectionHtml(dialogue) {
+  return `
+    <section class="card stack" aria-label="Диалог и разговорная практика">
+      <div class="row-between">
+        <strong>${escapeHtml(dialogue.title || 'Живой диалог')}</strong>
+        <span class="tag">Контекст</span>
+      </div>
+      <div class="stack-sm">
+        ${(dialogue.lines || []).map((line, idx) => `
+          <div class="card-soft stack-sm">
+            <div class="row-between">
+              <span class="small"><strong>${escapeHtml(line.speaker)}</strong></span>
+              <button type="button" class="btn btn-outline btn-sm" data-dlg-say="${idx}">${icon('volume', 14)} Реплика</button>
+            </div>
+            <div class="hanzi-md">${escapeHtml(line.hanzi)}</div>
+            <div class="small topic-py-text" style="font-weight:600">${escapeHtml(line.py)}</div>
+            <div class="small">${escapeHtml(line.ru)}</div>
+            ${line.note ? `<div class="small muted">Разбор: ${escapeHtml(line.note)}</div>` : ''}
+          </div>
+        `).join('')}
+      </div>
+      ${dialogue.situationPrompt ? `
+        <div class="theory-cheatsheet stack-sm">
+          <strong>Практическая ситуация (попробуйте ответить сами):</strong>
+          <p class="small" style="margin:0">${escapeHtml(dialogue.situationPrompt)}</p>
+          ${dialogue.suggestedAnswer ? `
+            <div>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-reveal-dialogue-answer">Показать пример ответа</button>
+            </div>
+            <div id="dialogue-suggested-answer" class="hidden card-soft stack-sm">
+              <div class="row-between">
+                <span class="hanzi-md">${escapeHtml(dialogue.suggestedAnswer.hanzi)}</span>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-say-dialogue-answer">${icon('volume', 14)}</button>
+              </div>
+              <div class="small topic-py-text"><strong>${escapeHtml(dialogue.suggestedAnswer.py)}</strong></div>
+              <div class="small muted">${escapeHtml(dialogue.suggestedAnswer.ru)}</div>
+            </div>
+          ` : ''}
+        </div>
+      ` : ''}
+    </section>
+  `;
+}
+
+// Встраиваемые интерактивные лаборатории для Блоков 1 и 4
+function mountSpecialTopicWidgets(mount, topic, cleanups, state, showToast, refreshChrome) {
+  if (!topic.interactiveWidget && !topic.extraWidget) return;
+
+  const widgets = [topic.interactiveWidget, topic.extraWidget].filter(Boolean);
+
+  widgets.forEach((wType) => {
+    const slot = document.createElement('div');
+    mount.appendChild(slot);
+
+    if (wType === 'articulation') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <strong>Интерактивные схемы: положение языка и губ</strong>
+        <p class="small muted">Переключайте вкладки, чтобы увидеть разрез речевого аппарата и сразу услышать звук.</p>
+        <div id="w-articulation"></div>
+      `;
+      mountArticulationGuide(slot.querySelector('#w-articulation'), { getSpeed: () => state.speed });
+    } else if (wType === 'initials') {
+      let selectedGroupId = PINYIN_INITIAL_GROUPS[0].id;
+      let selectedItem = PINYIN_INITIAL_GROUPS[0].items[0];
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <div class="row-between">
+          <strong>Интерактивная таблица 21 инициали (声母)</strong>
+          <span class="tag">汉语拼音</span>
+        </div>
+        <div class="row wrap" id="w-init-tabs">
+          ${PINYIN_INITIAL_GROUPS.map((g) => `<button type="button" class="chip ${g.id === selectedGroupId ? 'active' : ''}" data-gid="${g.id}">${escapeHtml(g.name.split(' ')[0])}</button>`).join('')}
+        </div>
+        <div id="w-init-grid" class="stack-sm"></div>
+        <div id="w-init-detail" class="card-soft stack-sm"></div>
+      `;
+
+      const gBox = slot.querySelector('#w-init-grid');
+      const dBox = slot.querySelector('#w-init-detail');
+      const drawInit = () => {
+        const grp = PINYIN_INITIAL_GROUPS.find((g) => g.id === selectedGroupId);
+        gBox.innerHTML = `
+          <div class="small"><strong>${escapeHtml(grp.name)}</strong> · ${escapeHtml(grp.place)}</div>
+          <div class="grid-4">
+            ${grp.items.map((item) => `
+              <button type="button" class="syllable-btn ${selectedItem.py === item.py ? 'selected' : ''}" data-ipy="${item.py}">
+                <strong>${item.py}</strong>
+                <span>${item.sample} · ${item.hanzi}</span>
+              </button>
+            `).join('')}
+          </div>
+        `;
+        gBox.querySelectorAll('[data-ipy]').forEach((b) => {
+          b.addEventListener('click', () => {
+            selectedItem = grp.items.find((x) => x.py === b.dataset.ipy);
+            playSyllable(selectedItem.callKey, state.speed);
+            drawInit();
+          });
+        });
+        dBox.innerHTML = `
+          <div><span class="hanzi-md">${selectedItem.hanzi}</span> <strong style="margin-left:8px">${selectedItem.sample}</strong> <span class="muted">(${selectedItem.meaning})</span></div>
+          <p class="small" style="margin:0">${escapeHtml(selectedItem.guide)}</p>
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary btn-sm" id="w-say-icall">${icon('volume', 14)} Звук «${selectedItem.py}»</button>
+            <button type="button" class="btn btn-outline btn-sm" id="w-say-isample">${icon('volume', 14)} Слог: ${selectedItem.sample}</button>
+          </div>
+        `;
+        dBox.querySelector('#w-say-icall').addEventListener('click', () => playSyllable(selectedItem.callKey, state.speed));
+        dBox.querySelector('#w-say-isample').addEventListener('click', () => playSyllable(selectedItem.sampleKey, state.speed));
+      };
+      slot.querySelector('#w-init-tabs').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-gid]');
+        if (!b) return;
+        selectedGroupId = b.dataset.gid;
+        selectedItem = PINYIN_INITIAL_GROUPS.find((g) => g.id === selectedGroupId).items[0];
+        slot.querySelectorAll('#w-init-tabs .chip').forEach((c) => c.classList.remove('active'));
+        b.classList.add('active');
+        drawInit();
+      });
+      drawInit();
+    } else if (wType === 'finals') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <strong>Интерактивные финали (韵母) и звуковые пары</strong>
+        ${PINYIN_FINALS.map((grp) => `
+          <div class="stack-sm">
+            <div class="small muted"><strong>${escapeHtml(grp.group)}</strong></div>
+            <div class="grid-3">
+              ${grp.items.map((f) => `
+                <button type="button" class="syllable-btn" data-fkey="${f.key}" data-fsample="${f.sample}" title="${escapeHtml(f.desc)}">
+                  <strong>${escapeHtml(f.py)}</strong>
+                  <span>${escapeHtml(f.sample)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
+        <div class="small muted" id="w-final-hint">Нажмите на любую финаль, чтобы услышать произношение и увидеть подсказку.</div>
+        ${RUSSIAN_PHONETIC_TRAPS.map((t) => `
+          <div class="card-soft stack-sm">
+            <strong class="small">${escapeHtml(t.title)}</strong>
+            <div class="grid-2">
+              <button type="button" class="btn btn-outline btn-sm" data-ft-say="${t.pairA.py}">${icon('volume', 14)} ${t.pairA.py} (${t.pairA.hanzi})</button>
+              <button type="button" class="btn btn-outline btn-sm" data-ft-say="${t.pairB.py}">${icon('volume', 14)} ${t.pairB.py} (${t.pairB.hanzi})</button>
+            </div>
+          </div>
+        `).join('')}
+      `;
+      slot.querySelectorAll('[data-fkey]').forEach((b) => {
+        b.addEventListener('click', () => {
+          slot.querySelector('#w-final-hint').textContent = `${b.dataset.fsample}: ${b.title}`;
+          playSyllable(b.dataset.fkey, state.speed);
+        });
+      });
+      slot.querySelectorAll('[data-ft-say]').forEach((b) => {
+        b.addEventListener('click', () => speakChinese(b.dataset.ftSay, { speed: state.speed }));
+      });
+    } else if (wType === 'pitch-lab') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <div class="row-between">
+          <strong>Интерактивная визуализация тонов (шкала Чжао и микрофон)</strong>
+          <span class="tag tag-jade">五度标记法</span>
+        </div>
+        <div id="w-pitch-mount"></div>
+      `;
+      const stop = createPitchLab(slot.querySelector('#w-pitch-mount'), {
+        onTonePracticed: () => {
+          addXp(state, 3, 'phonetics', 4);
+          refreshChrome();
+        }
+      });
+      cleanups.push(stop);
+    } else if (wType === 'quartets') {
+      let qi = 0;
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <strong>Сравнение квартетов тонов на слух</strong>
+        <div class="row wrap" id="w-qt-tabs">
+          ${TONE_QUARTETS.map((q, i) => `<button type="button" class="chip ${i === 0 ? 'active' : ''}" data-qi="${i}">Слог ${q.base}</button>`).join('')}
+        </div>
+        <div class="grid-2" id="w-qt-grid"></div>
+      `;
+      const qGrid = slot.querySelector('#w-qt-grid');
+      const drawQ = () => {
+        const q = TONE_QUARTETS[qi];
+        qGrid.innerHTML = q.items.map((item) => `
+          <button type="button" class="syllable-btn" data-qpy="${item.py}">
+            <span class="hanzi-md tone-${item.tone}">${item.hanzi}</span>
+            <strong class="tone-${item.tone}">${item.py}</strong>
+            <span>${item.tone}-й тон · ${item.meaning}</span>
+          </button>
+        `).join('');
+        qGrid.querySelectorAll('[data-qpy]').forEach((b) => {
+          b.addEventListener('click', () => speakChinese(b.dataset.qpy, { speed: state.speed }));
+        });
+      };
+      slot.querySelector('#w-qt-tabs').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-qi]');
+        if (!b) return;
+        qi = Number(b.dataset.qi);
+        slot.querySelectorAll('#w-qt-tabs .chip').forEach((c) => c.classList.remove('active'));
+        b.classList.add('active');
+        drawQ();
+      });
+      drawQ();
+    } else if (wType === 'tone-matrix') {
+      let sel = TONE_PAIRS_MATRIX[1];
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <div class="row-between">
+          <strong>Интерактивная матрица 20 пар тонов (4 × 5)</strong>
+          <span class="tag">Сандхи и связки</span>
+        </div>
+        <div class="tone-matrix" id="w-matrix">
+          ${TONE_PAIRS_MATRIX.map((p, i) => `
+            <button type="button" class="matrix-cell ${i === 1 ? 'selected' : ''}" data-mi="${i}">
+              <span class="pair-code">${p.t1}+${p.t2}</span>
+              <span class="hanzi">${p.hanzi}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="card-soft stack-sm" id="w-matrix-detail"></div>
+        ${TONE_SANDHI_RULES.map((r) => `
+          <div class="card-soft stack-sm">
+            <strong class="small">${escapeHtml(r.title)}</strong>
+            <div class="row-between">
+              <span class="small"><b class="hanzi-md">${r.example}</b> · ${r.written} → <b>${r.spoken}</b></span>
+              <button type="button" class="btn btn-outline btn-sm" data-msay="${r.example}">${icon('volume', 14)}</button>
+            </div>
+          </div>
+        `).join('')}
+      `;
+      const mDet = slot.querySelector('#w-matrix-detail');
+      const drawDet = () => {
+        mDet.innerHTML = `
+          <div class="row-between">
+            <div><span class="hanzi-md">${sel.hanzi}</span> <strong style="margin-left:8px">${sel.py}</strong> — ${sel.meaning}</div>
+            <span class="tag tag-primary">${sel.t1}+${sel.t2}</span>
+          </div>
+          <div class="small muted">${sel.note}</div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary btn-sm" id="w-m-play">${icon('volume', 14)} Произнести</button>
+            <button type="button" class="btn btn-outline btn-sm" id="w-m-save">${icon('plus', 14)} В словарь</button>
+          </div>
+        `;
+        mDet.querySelector('#w-m-play').addEventListener('click', () => speakChinese(sel.hanzi, { speed: state.speed, pinyinHint: sel.py }));
+        mDet.querySelector('#w-m-save').addEventListener('click', () => {
+          const res = addWordToNotebook(state, { char: sel.hanzi, py: sel.py, tone: sel.t1, ru: sel.meaning, blockId: topic.blockId, topicId: topic.id, mnemonic: sel.note });
+          refreshChrome();
+          showToast(res.added ? `«${sel.hanzi}» добавлено в словарь` : 'Уже в словаре');
+        });
+      };
+      slot.querySelector('#w-matrix').addEventListener('click', (e) => {
+        const c = e.target.closest('[data-mi]');
+        if (!c) return;
+        sel = TONE_PAIRS_MATRIX[Number(c.dataset.mi)];
+        slot.querySelectorAll('#w-matrix .matrix-cell').forEach((x) => x.classList.remove('selected'));
+        c.classList.add('selected');
+        drawDet();
+        speakChinese(sel.hanzi, { speed: state.speed, pinyinHint: sel.py });
+      });
+      slot.querySelectorAll('[data-msay]').forEach((b) => {
+        b.addEventListener('click', () => speakChinese(b.dataset.msay, { speed: state.speed }));
+      });
+      drawDet();
+    } else if (wType === 'hanzi-pad') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <strong>Интерактивный тренажёр порядка черт (сетка 田字格)</strong>
+        <div id="w-hanzi-mount"></div>
+        <div class="card-soft stack-sm">
+          <strong class="small">6 правил порядка написания:</strong>
+          ${STROKE_ORDER_RULES.map((r) => `
+            <div class="small row-between">
+              <span>${escapeHtml(r.rule)}</span>
+              <b>${r.ex} (${r.py})</b>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      const stopPad = createHanziPad(slot.querySelector('#w-hanzi-mount'), {
+        speed: state.speed,
+        onCharacterPracticed: (char) => {
+          addStudiedHanzi(state, char);
+          addXp(state, 4, 'hanzi', 6);
+          refreshChrome();
+        }
+      });
+      cleanups.push(stopPad);
+    } else if (wType === 'radicals-grid') {
+      slot.className = 'card stack';
+      slot.innerHTML = `
+        <div class="row-between">
+          <strong>Справочник ключевых радикалов (${KEY_RADICALS.length})</strong>
+          <span class="tag">部首</span>
+        </div>
+        <div class="grid-2">
+          ${KEY_RADICALS.map((r) => `
+            <div class="card-soft stack-sm" style="padding:10px">
+              <div class="row-between">
+                <span class="hanzi-md">${escapeHtml(r.rad)}</span>
+                <span class="small muted"><b>${escapeHtml(r.py)}</b></span>
+              </div>
+              <div class="small"><strong>${escapeHtml(r.name)}</strong> — ${escapeHtml(r.meaning)}</div>
+              <div class="small muted">${escapeHtml(r.examples)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+  });
+}
+
+// Часть 7: Разные типы интерактивных упражнений (choice, order, match)
+function renderTopicExercises(mount, exercises, state, showToast) {
+  if (!exercises || exercises.length === 0) {
+    mount.innerHTML = '<div class="small muted">Переходите к контрольному тесту ниже.</div>';
+    return;
+  }
+
+  mount.innerHTML = '';
+
+  exercises.forEach((ex, idx) => {
+    const box = document.createElement('div');
+    box.className = 'card-soft stack-sm';
+    mount.appendChild(box);
+
+    if (ex.type === 'choice') {
+      let picked = -1;
+      const draw = () => {
+        const done = picked >= 0;
+        const ok = picked === ex.answer;
+        box.innerHTML = `
+          <div class="row-between">
+            <span class="small muted">Упражнение ${idx + 1} · Выбор ответа</span>
+            ${ex.audio ? `<button type="button" class="btn btn-outline btn-sm" id="ex-say-${idx}">${icon('volume', 14)} Аудио</button>` : ''}
+          </div>
+          <strong class="small">${escapeHtml(ex.prompt)}</strong>
+          <div class="stack-sm">
+            ${ex.options.map((opt, oi) => {
+              let cls = 'btn btn-outline btn-sm';
+              if (done) {
+                if (oi === ex.answer) cls = 'btn btn-jade btn-sm';
+                else if (picked === oi) cls = 'btn btn-danger btn-sm';
+              }
+              return `<button type="button" class="${cls}" style="justify-content:flex-start; text-align:left" data-ex-opt="${oi}" ${done ? 'disabled' : ''}>${escapeHtml(opt)}</button>`;
+            }).join('')}
+          </div>
+          ${done ? `<div class="small" style="color:${ok ? 'var(--jade)' : 'var(--danger)'}"><strong>${ok ? 'Верно!' : 'Неточно.'}</strong> ${escapeHtml(ex.explain || '')}</div>` : ''}
+        `;
+        const audioBtn = box.querySelector(`#ex-say-${idx}`);
+        if (audioBtn) audioBtn.addEventListener('click', () => speakChinese(ex.audio, { speed: state.speed }));
+        if (!done) {
+          box.querySelectorAll('[data-ex-opt]').forEach((b) => {
+            b.addEventListener('click', () => {
+              picked = Number(b.dataset.exOpt);
+              draw();
+            });
+          });
+        }
+      };
+      draw();
+    } else if (ex.type === 'order') {
+      const bank = (ex.tiles || []).map((t, i) => ({ ...t, _id: `${idx}-${i}` }));
+      let picked = [];
+      let checked = false;
+      const draw = () => {
+        const pickedSet = new Set(picked.map((p) => p._id));
+        const userStr = picked.map((p) => p.char).join('');
+        const targetStr = (ex.answer || []).join('');
+        const ok = checked && userStr === targetStr;
+
+        box.innerHTML = `
+          <span class="small muted">Упражнение ${idx + 1} · Сборка предложения</span>
+          <strong class="small">${escapeHtml(ex.prompt)}</strong>
+          <div class="sentence-dropzone">
+            ${picked.length === 0
+              ? '<span class="small muted">Нажимайте на слова ниже по порядку...</span>'
+              : picked.map((p, pi) => `<button type="button" class="word-tile picked" data-rem="${pi}">${escapeHtml(p.char)} <span class="small">${escapeHtml(p.py)}</span></button>`).join('')}
+          </div>
+          <div class="row wrap">
+            ${bank.map((t, bi) => `<button type="button" class="word-tile" data-add="${bi}" ${pickedSet.has(t._id) || checked ? 'disabled' : ''}>${escapeHtml(t.char)} <span class="small muted">${escapeHtml(t.py)}</span></button>`).join('')}
+          </div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-outline btn-sm" id="ord-reset-${idx}">Сбросить</button>
+            <button type="button" class="btn btn-primary btn-sm" id="ord-check-${idx}" ${picked.length === 0 || checked ? 'disabled' : ''}>Проверить</button>
+          </div>
+          ${checked ? `<div class="small" style="color:${ok ? 'var(--jade)' : 'var(--danger)'}"><strong>${ok ? 'Правильно!' : 'Порядок другой.'}</strong> Верный вариант: <b>${escapeHtml(targetStr)}</b></div>` : ''}
+        `;
+
+        box.querySelectorAll('[data-add]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const tile = bank[Number(b.dataset.add)];
+            picked.push(tile);
+            speakChinese(tile.char, { speed: state.speed, pinyinHint: tile.py });
+            draw();
+          });
+        });
+        box.querySelectorAll('[data-rem]').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (checked) return;
+            picked.splice(Number(b.dataset.rem), 1);
+            draw();
+          });
+        });
+        box.querySelector(`#ord-reset-${idx}`).addEventListener('click', () => {
+          picked = [];
+          checked = false;
+          draw();
+        });
+        box.querySelector(`#ord-check-${idx}`).addEventListener('click', () => {
+          checked = true;
+          speakChinese(targetStr, { speed: state.speed });
+          draw();
+        });
+      };
+      draw();
+    } else if (ex.type === 'match') {
+      const pairs = ex.pairs || [];
+      const leftItems = pairs.map((p, i) => ({ idx: i, text: p.left }));
+      const rightItems = pairs.map((p, i) => ({ idx: i, text: p.right }));
+      // Детерминированная перестановка правого столбца для визуальной проверки
+      if (rightItems.length > 1) {
+        rightItems.push(rightItems.shift());
+      }
+      let selLeft = null;
+      const matched = new Set();
+
+      const draw = () => {
+        box.innerHTML = `
+          <span class="small muted">Упражнение ${idx + 1} · Сопоставление пар</span>
+          <strong class="small">${escapeHtml(ex.prompt)}</strong>
+          <div class="match-grid">
+            <div class="stack-sm">
+              ${leftItems.map((l) => `
+                <button type="button" class="match-btn ${matched.has(l.idx) ? 'matched' : selLeft === l.idx ? 'selected' : ''}" data-ml="${l.idx}" ${matched.has(l.idx) ? 'disabled' : ''}>
+                  ${escapeHtml(l.text)}
+                </button>
+              `).join('')}
+            </div>
+            <div class="stack-sm">
+              ${rightItems.map((r) => `
+                <button type="button" class="match-btn ${matched.has(r.idx) ? 'matched' : ''}" data-mr="${r.idx}" ${matched.has(r.idx) ? 'disabled' : ''}>
+                  ${escapeHtml(r.text)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          ${matched.size === pairs.length ? `<div class="small" style="color:var(--jade)"><strong>Все пары соединены верно!</strong></div>` : '<div class="small muted">Выберите элемент слева, затем подходящее значение справа.</div>'}
+        `;
+
+        box.querySelectorAll('[data-ml]').forEach((b) => {
+          b.addEventListener('click', () => {
+            selLeft = Number(b.dataset.ml);
+            draw();
+          });
+        });
+
+        box.querySelectorAll('[data-mr]').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (selLeft === null) {
+              showToast('Сначала выберите элемент в левом столбце');
+              return;
+            }
+            const mrIdx = Number(b.dataset.mr);
+            if (mrIdx === selLeft) {
+              matched.add(mrIdx);
+              selLeft = null;
+              draw();
+            } else {
+              selLeft = null;
+              showToast('Пара не совпадает — попробуйте ещё');
+              draw();
+            }
+          });
+        });
+      };
+      draw();
+    }
+  });
 }
