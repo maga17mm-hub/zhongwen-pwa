@@ -20,7 +20,10 @@ export function renderProfileView(root, ctx) {
     openBlockAndScroll,
     setActiveQuizMode,
     setTab,
-    refreshChrome
+    refreshChrome,
+    appVersion,
+    siteUrl,
+    updateAppFromSettings
   } = ctx;
 
   const audio = getAudioStatus();
@@ -120,6 +123,28 @@ export function renderProfileView(root, ctx) {
       </section>
 
       <section class="card stack-sm">
+        <div class="row-between">
+          <strong>Обновление сайта и ссылка</strong>
+          <span class="tag">v${escapeHtml(appVersion || '2.9')}</span>
+        </div>
+        <p class="small muted" id="prof-update-status">
+          Загрузите новые изменения прямо здесь — прогресс, словарь и закладки полностью сохранятся.
+        </p>
+        <button type="button" class="btn btn-primary btn-sm" id="prof-update-btn">
+          ${icon('refresh', 15)} Обновить сайт сейчас
+        </button>
+        <div class="card-soft stack-sm" style="margin-top:4px">
+          <span class="small muted">Постоянная ссылка на сайт:</span>
+          <a href="${escapeHtml(siteUrl || 'https://maga17mm-hub.github.io/zhongwen-pwa/')}" target="_blank" rel="noopener noreferrer" class="small" style="word-break:break-all; color:var(--ink); font-weight:600">
+            ${escapeHtml(siteUrl || 'https://maga17mm-hub.github.io/zhongwen-pwa/')}
+          </a>
+          <button type="button" class="btn btn-outline btn-sm" id="prof-copy-url-btn">
+            ${icon('copy', 14)} Скопировать ссылку
+          </button>
+        </div>
+      </section>
+
+      <section class="card stack-sm">
         <strong>Установить на телефон («Домой»)</strong>
         <p class="small muted"><strong>iPhone (Safari):</strong> «Поделиться» → «На экран Домой». <strong>Android (Chrome):</strong> меню ⋮ → «Установить приложение».</p>
         <button type="button" class="btn btn-outline btn-sm" id="prof-install-btn">${icon('smartphone', 15)} Проверить установку</button>
@@ -161,6 +186,31 @@ export function renderProfileView(root, ctx) {
   });
 
   root.querySelector('#prof-install-btn').addEventListener('click', triggerInstall);
+
+  const updateBtn = root.querySelector('#prof-update-btn');
+  const updateStatusEl = root.querySelector('#prof-update-status');
+  if (updateBtn && updateAppFromSettings) {
+    updateBtn.addEventListener('click', async () => {
+      updateBtn.disabled = true;
+      const res = await updateAppFromSettings((msg) => {
+        if (updateStatusEl) updateStatusEl.textContent = msg;
+      });
+      if (!res?.ok) updateBtn.disabled = false;
+    });
+  }
+
+  const copyUrlBtn = root.querySelector('#prof-copy-url-btn');
+  if (copyUrlBtn) {
+    copyUrlBtn.addEventListener('click', async () => {
+      const targetUrl = siteUrl || 'https://maga17mm-hub.github.io/zhongwen-pwa/';
+      try {
+        await navigator.clipboard.writeText(targetUrl);
+        showToast('Ссылка скопирована в буфер обмена');
+      } catch (_) {
+        showToast(targetUrl);
+      }
+    });
+  }
 
   root.querySelector('#prof-reset-btn').addEventListener('click', () => {
     if (window.confirm('Удалить весь прогресс, словарь и результаты тестов на этом устройстве?')) {

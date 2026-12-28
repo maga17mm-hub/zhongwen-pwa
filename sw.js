@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zhongwen-pwa-v8';
+const CACHE_NAME = 'zhongwen-pwa-v9';
 const ASSETS = [
   './',
   './index.html',
@@ -27,7 +27,10 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .catch(() => caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -37,6 +40,12 @@ self.addEventListener('activate', (event) => {
       Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {

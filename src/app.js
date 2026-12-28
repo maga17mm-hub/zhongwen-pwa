@@ -5,6 +5,9 @@ import { renderQuizView } from './components/quizView.js';
 import { renderNotebookView } from './components/notebookView.js';
 import { renderProfileView } from './components/profileView.js';
 
+const APP_VERSION = '2.9';
+const SITE_URL = 'https://maga17mm-hub.github.io/zhongwen-pwa/';
+
 let state = loadState();
 let currentTab = 'path';
 let activeBlockId = null;
@@ -149,7 +152,10 @@ function renderCurrentView() {
     showToast,
     refreshChrome,
     deferredInstallPrompt,
-    triggerInstall
+    triggerInstall,
+    appVersion: APP_VERSION,
+    siteUrl: SITE_URL,
+    updateAppFromSettings
   };
 
   if (currentTab === 'path') {
@@ -197,6 +203,69 @@ if (installBtn) {
 if (installCloseBtn) {
   installCloseBtn.addEventListener('click', () => installBanner.classList.add('hidden'));
 }
+
+async function updateAppFromSettings(onStatus) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    showToast('Нет подключения к интернету для обновления');
+    return { ok: false, reason: 'offline' };
+  }
+
+  if (onStatus) onStatus('Проверяем обновления на сервере...');
+
+  try {
+    // 1. Обновляем регистрацию Service Worker
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration('./');
+      if (reg) {
+        await reg.update().catch(() => {});
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+      }
+    }
+
+    // 2. Очищаем кэш кода (HTML/CSS/JS), сохраняя локальные аудиофайлы и весь прогресс (localStorage)
+    if (typeof caches !== 'undefined') {
+      const cacheNames = await caches.keys();
+      await Promise.all(
+        cacheNames.map(async (name) => {
+          const cache = await caches.open(name);
+          const requests = await cache.keys();
+          await Promise.all(
+            requests
+              .filter((req) => !req.url.includes('/audio/') && !req.url.includes('/icons/'))
+              .map((req) => cache.delete(req))
+          );
+        })
+      );
+    }
+
+    // 3. Принудительно подтягиваем свежий sw.js без HTTP-кэша
+    await fetch(`./sw.js?v=${Date.now()}`, { cache: 'no-store' }).catch(() => {});
+
+    if (onStatus) onStatus('Применяем свежую версию...');
+    try {
+      sessionStorage.setItem('hanlu_just_updated', '1');
+    } catch (_) {}
+
+    setTimeout(() => {
+      window.location.reload();
+    }, 350);
+
+    return { ok: true };
+  } catch (_) {
+    if (onStatus) onStatus('Не удалось проверить обновление. Попробуйте ещё раз.');
+    showToast('Ошибка при проверке обновления');
+    return { ok: false, reason: 'error' };
+  }
+}
+
+try {
+  if (sessionStorage.getItem('hanlu_just_updated') === '1') {
+    sessionStorage.removeItem('hanlu_just_updated');
+    setTimeout(() => showToast('Сайт обновлён до актуальной версии'), 250);
+  }
+} catch (_) {}
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
