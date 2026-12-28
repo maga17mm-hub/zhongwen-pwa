@@ -687,3 +687,35 @@ h1, h2, h3, h4, p { margin: 0; }
   margin: 0 auto;
   display: block;
 }
+
+/* Theory & Lesson Notes */
+.theory-card {
+  background: linear-gradient(160deg, #FFFDF9 0%, #F8F3EA 100%);
+  border: 1.5px solid rgba(46, 90, 136, 0.24);
+}
+
+.theory-formula {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.theory-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.theory-cheatsheet {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #FFFDF9;
+  border: 1px dashed rgba(201, 59, 43, 0.35);
+}

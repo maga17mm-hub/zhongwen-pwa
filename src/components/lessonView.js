@@ -1,5 +1,6 @@
 import {
   LESSONS,
+  LESSON_THEORY,
   PINYIN_INITIAL_GROUPS,
   PINYIN_FINALS,
   RUSSIAN_PHONETIC_TRAPS,
@@ -14,7 +15,7 @@ import {
   HSK1_DIALOGUES
 } from '../data/curriculum.js';
 import { speakChinese, playSyllable } from '../audio.js';
-import { addWordToNotebook, completeLesson, addXp } from '../storage.js';
+import { addWordToNotebook, completeLesson, addXp, saveState } from '../storage.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
 
@@ -95,8 +96,17 @@ function renderLessonMap(root, state, setActiveLesson) {
   });
 }
 
+export function formatLessonNoteBody(theory) {
+  const secText = theory.sections
+    .map((s) => `${s.heading}\n${s.text}${s.bullets ? '\n• ' + s.bullets.join('\n• ') : ''}`)
+    .join('\n\n');
+  const cheatText = `📌 Главное:\n• ${theory.cheatSheet.join('\n• ')}`;
+  return `${theory.intro}\n\nФормула: ${theory.formula}\n\n${secText}\n\n${cheatText}`;
+}
+
 function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, refreshChrome }) {
   let cleanup = null;
+  const theory = LESSON_THEORY[lesson.id];
 
   root.innerHTML = `
     <div class="row-between">
@@ -107,6 +117,36 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
       <h2 class="section-title">${lesson.step}. ${lesson.title}</h2>
       <p class="muted">${lesson.subtitle}</p>
     </div>
+
+    ${theory ? `
+      <section class="card theory-card stack" id="lesson-theory-card">
+        <div class="row-between">
+          <strong style="color:var(--indigo)">📖 Теория и конспект урока</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-theory">Свернуть</button>
+        </div>
+        <div id="lesson-theory-content" class="stack">
+          <strong style="font-size:15px">${theory.title}</strong>
+          <p class="small">${theory.intro}</p>
+          <div class="theory-formula">${theory.formula}</div>
+          ${theory.sections.map((sec) => `
+            <div class="stack-sm">
+              <strong class="small">${sec.heading}</strong>
+              <p class="small muted">${sec.text}</p>
+              ${sec.bullets ? `<ul class="theory-list">${sec.bullets.map((b) => `<li>${b}</li>`).join('')}</ul>` : ''}
+            </div>
+          `).join('')}
+          <div class="theory-cheatsheet stack-sm">
+            <strong class="small" style="color:var(--primary-dark)">📌 Конспект — главное из урока:</strong>
+            <ul class="theory-list">${theory.cheatSheet.map((c) => `<li>${c}</li>`).join('')}</ul>
+          </div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-save-lesson-note">📓 Конспект в тетрадь</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-scroll-practice">🎧 К практике ↓</button>
+          </div>
+        </div>
+      </section>
+    ` : ''}
+
     <div id="lesson-body" class="stack"></div>
     <div class="card stack-sm">
       <button type="button" class="btn btn-jade btn-block" id="btn-complete-lesson">
@@ -114,6 +154,41 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
       </button>
     </div>
   `;
+
+  if (theory) {
+    const toggleBtn = root.querySelector('#btn-toggle-theory');
+    const theoryContent = root.querySelector('#lesson-theory-content');
+    let expanded = true;
+
+    toggleBtn.addEventListener('click', () => {
+      expanded = !expanded;
+      theoryContent.classList.toggle('hidden', !expanded);
+      toggleBtn.textContent = expanded ? 'Свернуть' : 'Читать теорию';
+    });
+
+    root.querySelector('#btn-scroll-practice').addEventListener('click', () => {
+      root.querySelector('#lesson-body').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    root.querySelector('#btn-save-lesson-note').addEventListener('click', () => {
+      const noteId = `theory-${lesson.id}`;
+      const exists = state.freeNotes.some((n) => n.id === noteId);
+      if (exists) {
+        showToast('Конспект этого урока уже есть в Тетради');
+        return;
+      }
+      state.freeNotes.unshift({
+        id: noteId,
+        title: `Урок ${lesson.step}: ${theory.title}`,
+        body: formatLessonNoteBody(theory),
+        updatedAt: Date.now()
+      });
+      addXp(state, 3, 'notebook', 3);
+      saveState(state);
+      refreshChrome();
+      showToast('Конспект урока сохранён в Тетрадь (+3 XP)');
+    });
+  }
 
   const body = root.querySelector('#lesson-body');
 

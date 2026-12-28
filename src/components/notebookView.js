@@ -1,4 +1,6 @@
 import { speakChinese } from '../audio.js';
+import { LESSONS, LESSON_THEORY } from '../data/curriculum.js';
+import { formatLessonNoteBody } from './lessonView.js';
 import { addWordToNotebook, getDueSrsWords, saveState, addXp } from '../storage.js';
 
 export function renderNotebookView(root, ctx) {
@@ -200,6 +202,24 @@ export function renderNotebookView(root, ctx) {
 
   function renderNotesTab(body) {
     body.innerHTML = `
+      <div class="card stack-sm">
+        <div class="row-between">
+          <strong>📚 Конспекты уроков (1–6)</strong>
+          <button type="button" class="btn btn-outline btn-sm" id="nb-add-all-notes">+ Все уроки</button>
+        </div>
+        <p class="small muted">Нажмите на урок, чтобы сохранить его теорию и шпаргалку в свою тетрадь:</p>
+        <div class="row wrap" id="nb-lesson-chips">
+          ${LESSONS.map((l) => {
+            const saved = state.freeNotes.some((n) => n.id === `theory-${l.id}`);
+            return `
+              <button type="button" class="chip ${saved ? 'active' : ''}" data-add-lesson-note="${l.id}">
+                ${saved ? '✓ ' : '+ '}Урок ${l.step}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
       <form class="card stack-sm" id="nb-add-note-form">
         <strong>+ Новый конспект / правило</strong>
         <input class="input" name="title" placeholder="Тема (напр. Разница 不 и 没)" required>
@@ -219,6 +239,56 @@ export function renderNotebookView(root, ctx) {
         `).join('')}
       </div>
     `;
+
+    body.querySelector('#nb-add-all-notes').addEventListener('click', () => {
+      let addedCount = 0;
+      [...LESSONS].reverse().forEach((l) => {
+        const noteId = `theory-${l.id}`;
+        if (!state.freeNotes.some((n) => n.id === noteId) && LESSON_THEORY[l.id]) {
+          state.freeNotes.unshift({
+            id: noteId,
+            title: `Урок ${l.step}: ${LESSON_THEORY[l.id].title}`,
+            body: formatLessonNoteBody(LESSON_THEORY[l.id]),
+            updatedAt: Date.now()
+          });
+          addedCount += 1;
+        }
+      });
+      if (addedCount > 0) {
+        addXp(state, addedCount * 2, 'notebook', addedCount * 2);
+        saveState(state);
+        refreshChrome();
+        showToast(`Добавлено конспектов: ${addedCount}`);
+        render();
+      } else {
+        showToast('Все конспекты уроков уже в тетради');
+      }
+    });
+
+    body.querySelectorAll('[data-add-lesson-note]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lId = btn.dataset.addLessonNote;
+        const lesson = LESSONS.find((l) => l.id === lId);
+        const theory = LESSON_THEORY[lId];
+        if (!lesson || !theory) return;
+        const noteId = `theory-${lId}`;
+        if (state.freeNotes.some((n) => n.id === noteId)) {
+          showToast(`Конспект урока ${lesson.step} уже сохранён ниже`);
+          return;
+        }
+        state.freeNotes.unshift({
+          id: noteId,
+          title: `Урок ${lesson.step}: ${theory.title}`,
+          body: formatLessonNoteBody(theory),
+          updatedAt: Date.now()
+        });
+        addXp(state, 3, 'notebook', 3);
+        saveState(state);
+        refreshChrome();
+        showToast(`Конспект урока ${lesson.step} добавлен (+3 XP)`);
+        render();
+      });
+    });
 
     body.querySelector('#nb-add-note-form').addEventListener('submit', (e) => {
       e.preventDefault();
