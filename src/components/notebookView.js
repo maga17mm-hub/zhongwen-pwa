@@ -2,6 +2,7 @@ import { speakChinese } from '../audio.js';
 import { icon } from '../icons.js';
 import { LESSONS, LESSON_THEORY } from '../data/curriculum.js';
 import { formatLessonNoteBody } from './lessonView.js';
+import { mountVoiceNotePlayer } from './voicePlayer.js';
 import { addWordToNotebook, getDueSrsWords, saveState, addXp } from '../storage.js';
 
 export function renderNotebookView(root, ctx) {
@@ -235,11 +236,35 @@ export function renderNotebookView(root, ctx) {
               <strong>${n.title}</strong>
               <button type="button" class="btn btn-ghost btn-sm" data-del-note="${n.id}" title="Удалить заметку" aria-label="Удалить заметку">${icon('trash', 15)}</button>
             </div>
+            <div class="note-voice-slot" data-voice-note="${n.id}"></div>
             <p class="small" style="white-space:pre-line">${n.body}</p>
           </article>
         `).join('')}
       </div>
     `;
+
+    body.querySelectorAll('.note-voice-slot').forEach((slot) => {
+      const nId = slot.dataset.voiceNote;
+      const note = state.freeNotes.find((x) => x.id === nId);
+      if (!note) return;
+      if (nId.startsWith('theory-')) {
+        const lId = nId.replace('theory-', '');
+        const theory = LESSON_THEORY[lId];
+        mountVoiceNotePlayer(slot, {
+          audioSrc: `./audio/notes/${lId}.mp3`,
+          title: note.title,
+          subtitle: 'Голосовой конспект урока',
+          fallbackText: theory?.audioScript || note.body
+        });
+      } else {
+        mountVoiceNotePlayer(slot, {
+          audioSrc: null,
+          title: note.title,
+          subtitle: 'Озвучка заметки',
+          fallbackText: `${note.title}. ${note.body}`
+        });
+      }
+    });
 
     body.querySelector('#nb-add-all-notes').addEventListener('click', () => {
       let addedCount = 0;

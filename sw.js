@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zhongwen-pwa-v5';
+const CACHE_NAME = 'zhongwen-pwa-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -17,7 +17,9 @@ const ASSETS = [
   './src/components/notebookView.js',
   './src/components/profileView.js',
   './src/components/hanziPad.js',
-  './src/components/pitchLab.js'
+  './src/components/pitchLab.js',
+  './src/components/voicePlayer.js',
+  './src/components/articulationGuide.js'
 ];
 
 self.addEventListener('install', (event) => {

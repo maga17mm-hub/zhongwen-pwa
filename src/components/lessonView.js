@@ -19,6 +19,8 @@ import { icon } from '../icons.js';
 import { addWordToNotebook, completeLesson, addXp, saveState } from '../storage.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
+import { mountVoiceNotePlayer } from './voicePlayer.js';
+import { mountArticulationGuide } from './articulationGuide.js';
 
 export function renderPathView(root, ctx) {
   const { state, activeLessonId, setActiveLesson, showToast, refreshChrome } = ctx;
@@ -106,7 +108,7 @@ export function formatLessonNoteBody(theory) {
 }
 
 function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, refreshChrome }) {
-  let cleanup = null;
+  const cleanups = [];
   const theory = LESSON_THEORY[lesson.id];
 
   root.innerHTML = `
@@ -127,6 +129,7 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
         </div>
         <div id="lesson-theory-content" class="stack">
           <strong style="font-size:15px">${theory.title}</strong>
+          <div id="lesson-voice-player"></div>
           <p class="small">${theory.intro}</p>
           <div class="theory-formula">${theory.formula}</div>
           ${theory.sections.map((sec) => `
@@ -161,6 +164,14 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
     const theoryContent = root.querySelector('#lesson-theory-content');
     let expanded = true;
 
+    const detachVoice = mountVoiceNotePlayer(root.querySelector('#lesson-voice-player'), {
+      audioSrc: `./audio/notes/${lesson.id}.mp3`,
+      title: `Урок ${lesson.step}: ${theory.title}`,
+      subtitle: 'Голосовой конспект — слушайте в фоне',
+      fallbackText: theory.audioScript || formatLessonNoteBody(theory)
+    });
+    cleanups.push(detachVoice);
+
     toggleBtn.addEventListener('click', () => {
       expanded = !expanded;
       theoryContent.classList.toggle('hidden', !expanded);
@@ -194,14 +205,16 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
   const body = root.querySelector('#lesson-body');
 
   if (lesson.id === 'lesson-1') renderLesson1(body, state, showToast);
-  else if (lesson.id === 'lesson-2') cleanup = renderLesson2(body, state, showToast, refreshChrome);
+  else if (lesson.id === 'lesson-2') cleanups.push(renderLesson2(body, state, showToast, refreshChrome));
   else if (lesson.id === 'lesson-3') renderLesson3(body, state, showToast);
-  else if (lesson.id === 'lesson-4') cleanup = renderLesson4(body, state, showToast, refreshChrome);
+  else if (lesson.id === 'lesson-4') cleanups.push(renderLesson4(body, state, showToast, refreshChrome));
   else if (lesson.id === 'lesson-5') renderLesson5(body, state, showToast, refreshChrome);
   else if (lesson.id === 'lesson-6') renderLesson6(body, state, showToast, refreshChrome);
 
+  const runCleanups = () => cleanups.forEach((fn) => { if (typeof fn === 'function') fn(); });
+
   root.querySelector('#btn-back-to-map').addEventListener('click', () => {
-    if (cleanup) cleanup();
+    runCleanups();
     setActiveLesson(null);
   });
 
@@ -209,7 +222,7 @@ function renderLessonDetail(root, lesson, { state, setActiveLesson, showToast, r
     const firstTime = completeLesson(state, lesson);
     refreshChrome();
     showToast(firstTime ? `Урок пройден! +${lesson.xp} XP` : 'Повторение засчитано! +10 XP');
-    if (cleanup) cleanup();
+    runCleanups();
     setActiveLesson(null);
   });
 }
@@ -236,23 +249,9 @@ function renderLesson1(body, state, showToast) {
     </div>
 
     <div class="card stack">
-      <strong>2. Положение языка: ключевое отличие z / zh / j</strong>
-      <svg class="mouth-diagram" viewBox="0 0 300 135" aria-label="Схема положения языка для z, zh, j">
-        <rect x="0" y="0" width="300" height="135" rx="12" fill="#FFFDF9" stroke="#E6DFD3"/>
-        <!-- Верхнее нёбо и зубы -->
-        <path d="M 35 42 Q 115 16 245 38" fill="none" stroke="#6B655E" stroke-width="3"/>
-        <rect x="30" y="42" width="10" height="14" rx="2" fill="#FAF7F2" stroke="#6B655E"/>
-        <rect x="30" y="88" width="10" height="14" rx="2" fill="#FAF7F2" stroke="#6B655E"/>
-        <!-- z/c/s -->
-        <path d="M 48 92 Q 95 72 220 96" fill="none" stroke="#1F7A5C" stroke-width="3"/>
-        <text x="52" y="122" font-size="11" font-weight="700" fill="#1F7A5C">z/c/s: язык у зубов</text>
-        <!-- zh/ch/sh -->
-        <path d="M 105 46 Q 130 62 220 96" fill="none" stroke="#C93B2B" stroke-width="3" stroke-dasharray="4 3"/>
-        <text x="112" y="25" font-size="11" font-weight="700" fill="#C93B2B">zh/ch/sh: загнут назад</text>
-        <!-- j/q/x -->
-        <path d="M 46 86 Q 90 48 220 96" fill="none" stroke="#2E5A88" stroke-width="3"/>
-        <text x="172" y="122" font-size="11" font-weight="700" fill="#2E5A88">j/q/x: мягко к нёбу</text>
-      </svg>
+      <strong>2. Как прикладывать язык и губы (наглядные схемы)</strong>
+      <p class="small muted">Переключайте вкладки, чтобы увидеть положение языка сбоку и сразу послушать звук.</p>
+      <div id="l1-articulation-guide"></div>
     </div>
 
     <div class="card stack">
@@ -374,6 +373,9 @@ function renderLesson1(body, state, showToast) {
 
   renderGroup();
   renderDetail();
+  mountArticulationGuide(body.querySelector('#l1-articulation-guide'), {
+    getSpeed: () => state.speed
+  });
 }
 
 // УРОК 2: Шкала Чжао + Квартеты + Живой микрофон
