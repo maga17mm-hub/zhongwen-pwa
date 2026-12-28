@@ -2,88 +2,175 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#FFFFFF">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FAF8F5">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="汉路 Китайский">
-  <meta name="description" content="Систематическая платформа изучения китайского языка с нуля: 8 блоков, Pinyin, 4 тона по Чжао, грамматика, иероглифика, диалоги и тренажёры.">
+  <meta name="description" content="Современная образовательная платформа для изучения китайского языка с нуля: пошаговый курс (9 блоков, 74 урока), живая озвучка, тоны, иероглифы, словарь и умное повторение.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
-  <title>汉路 · Китайский с нуля</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <title>Главная · 汉路 Китайский с нуля</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="top-bar">
-      <div class="brand">
-        <button type="button" class="drawer-toggle-btn" id="btn-nav-drawer" aria-label="Открыть навигацию по блокам" aria-expanded="false" aria-controls="blocks-drawer">
-          <svg class="svg-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-        </button>
-        <span class="brand-mark" aria-hidden="true">汉</span>
-        <strong class="brand-title">汉路</strong>
-      </div>
-      <div class="top-stats">
-        <button type="button" class="stat-pill" id="btn-speed-toggle" title="Скорость озвучки" aria-label="Переключить скорость озвучки">
-          <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-          <span id="speed-badge">1.0×</span>
-        </button>
-      </div>
-    </header>
+  <a href="#main-content" class="skip-link visually-hidden">Перейти к основному содержимому</a>
 
-    <div id="install-banner" class="install-banner hidden" role="region" aria-label="Установка на экран Домой">
-      <div class="install-banner-text">
-        <strong>Добавить на экран «Домой»</strong>
-        <span>Открывайте как отдельное приложение офлайн</span>
-      </div>
-      <div class="install-banner-actions">
-        <button type="button" class="btn btn-primary btn-sm" id="btn-install-pwa">Установить</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-dismiss-install" aria-label="Скрыть подсказку">
-          <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+  <div class="app-layout" id="app-layout">
+    <!-- Десктопная боковая навигация (>= 900px) -->
+    <aside class="sidebar" id="desktop-sidebar" aria-label="Основная навигация">
+      <div class="sidebar-top">
+        <button type="button" class="brand-lockup" id="sidebar-brand-btn" aria-label="На главную 汉路">
+          <span class="brand-seal" aria-hidden="true" lang="zh-Hans">汉</span>
+          <span class="brand-copy">
+            <span class="brand-name">汉路 Hanlu</span>
+            <span class="brand-sub">Китайский с нуля</span>
+          </span>
         </button>
+
+        <nav class="sidebar-nav" aria-label="Разделы приложения">
+          <button type="button" class="side-nav-item active" data-tab="home" id="snav-home">
+            <span class="side-nav-icon" aria-hidden="true">
+              <svg class="svg-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg>
+            </span>
+            <span class="side-nav-label">Главная</span>
+          </button>
+
+          <button type="button" class="side-nav-item" data-tab="learn" id="snav-learn">
+            <span class="side-nav-icon" aria-hidden="true">
+              <svg class="svg-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+            </span>
+            <span class="side-nav-label">Обучение</span>
+            <span class="side-nav-meta" id="sidebar-course-pct">0%</span>
+          </button>
+
+          <button type="button" class="side-nav-item" data-tab="practice" id="snav-practice">
+            <span class="side-nav-icon" aria-hidden="true">
+              <svg class="svg-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+            </span>
+            <span class="side-nav-label">Практика</span>
+            <span class="nav-pill-badge hidden" id="sidebar-review-badge">0</span>
+          </button>
+
+          <button type="button" class="side-nav-item" data-tab="dictionary" id="snav-dictionary">
+            <span class="side-nav-icon" aria-hidden="true">
+              <svg class="svg-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A2.5 2.5 0 0 1 4.5 2H11a2 2 0 0 1 2 2v16a1.5 1.5 0 0 0-1.5-1.5H4.5A2.5 2.5 0 0 1 2 16V4.5z"/><path d="M22 4.5A2.5 2.5 0 0 0 19.5 2H13a2 2 0 0 0-2 2v16a1.5 1.5 0 0 1 1.5-1.5h7A2.5 2.5 0 0 0 22 16V4.5z"/></svg>
+            </span>
+            <span class="side-nav-label">Словарь</span>
+          </button>
+
+          <button type="button" class="side-nav-item" data-tab="profile" id="snav-profile">
+            <span class="side-nav-icon" aria-hidden="true">
+              <svg class="svg-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>
+            </span>
+            <span class="side-nav-label">Профиль</span>
+          </button>
+        </nav>
       </div>
-    </div>
 
-    <main id="main-content" class="main-content" tabindex="-1"></main>
-
-    <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
-    <aside id="blocks-drawer" class="blocks-drawer" aria-label="Навигация по блокам" aria-hidden="true">
-      <div class="drawer-header">
-        <div class="row" style="gap:8px">
-          <span class="brand-mark" aria-hidden="true">汉</span>
-          <strong style="font-size:16px">Блоки и темы</strong>
+      <div class="sidebar-footer">
+        <div class="sidebar-mini-status" id="sidebar-streak-pill">
+          <span class="streak-dot" aria-hidden="true"></span>
+          <span id="sidebar-streak-text">Серия: 0 дн.</span>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-close-drawer" aria-label="Закрыть навигацию">
-          <svg class="svg-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <button type="button" class="speed-pill" id="btn-speed-sidebar" aria-label="Переключить скорость озвучки">
+          <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <span>Скорость: <strong id="speed-badge-sidebar">1.0×</strong></span>
         </button>
       </div>
-      <div id="drawer-tree" class="drawer-tree"></div>
     </aside>
 
-    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+    <!-- Рабочая область -->
+    <div class="app-stage">
+      <!-- Компактная верхняя шапка (мобильная + планшетная; скрывается в фокусированном уроке, где своя шапка) -->
+      <header class="top-bar" id="top-bar">
+        <button type="button" class="brand-compact" id="top-brand-btn" aria-label="На главную 汉路">
+          <span class="brand-seal brand-seal-sm" aria-hidden="true" lang="zh-Hans">汉</span>
+          <span class="brand-name-sm">汉路</span>
+        </button>
 
-    <nav class="bottom-nav" aria-label="Основная навигация">
-      <button type="button" class="nav-item active" data-tab="path" id="nav-path">
+        <div class="top-bar-actions">
+          <span class="offline-chip hidden" id="offline-indicator" role="status">Офлайн</span>
+          <button type="button" class="speed-pill" id="btn-speed-toggle" aria-label="Переключить скорость озвучки">
+            <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+            <span id="speed-badge">1.0×</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Баннер офлайн-состояния -->
+      <div id="offline-banner" class="status-banner hidden" role="status">
+        <span class="status-banner-dot" aria-hidden="true"></span>
+        <span>Нет сети. Уроки, словарь и кэшированная озвучка продолжают работать офлайн.</span>
+      </div>
+
+      <!-- Баннер установки PWA -->
+      <div id="install-banner" class="install-banner hidden" role="region" aria-label="Установка приложения">
+        <div class="install-banner-text">
+          <strong>Установите 汉路 на экран «Домой»</strong>
+          <span>Быстрый запуск, полноэкранный режим и офлайн-доступ</span>
+        </div>
+        <div class="install-banner-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-install-pwa">Установить</button>
+          <button type="button" class="icon-btn" id="btn-dismiss-install" aria-label="Скрыть предложение установки">
+            <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <main id="main-content" class="main-content" tabindex="-1"></main>
+    </div>
+
+    <!-- Мобильная нижняя навигация (5 разделов) -->
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Нижняя навигация">
+      <button type="button" class="nav-item active" data-tab="home" id="nav-home">
         <span class="nav-icon" aria-hidden="true">
-          <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          <svg class="svg-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg>
         </span>
-        <span class="nav-label">Учёба</span>
+        <span class="nav-label">Главная</span>
       </button>
-      <button type="button" class="nav-item" data-tab="quiz" id="nav-quiz">
+
+      <button type="button" class="nav-item" data-tab="learn" id="nav-learn">
         <span class="nav-icon" aria-hidden="true">
-          <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+          <svg class="svg-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
         </span>
-        <span class="nav-label">Тренажёры</span>
+        <span class="nav-label">Обучение</span>
       </button>
+
+      <button type="button" class="nav-item" data-tab="practice" id="nav-practice">
+        <span class="nav-icon" aria-hidden="true">
+          <svg class="svg-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+        </span>
+        <span class="nav-label">Практика</span>
+        <span class="nav-badge hidden" id="mobile-review-badge">0</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="dictionary" id="nav-dictionary">
+        <span class="nav-icon" aria-hidden="true">
+          <svg class="svg-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A2.5 2.5 0 0 1 4.5 2H11a2 2 0 0 1 2 2v16a1.5 1.5 0 0 0-1.5-1.5H4.5A2.5 2.5 0 0 1 2 16V4.5z"/><path d="M22 4.5A2.5 2.5 0 0 0 19.5 2H13a2 2 0 0 0-2 2v16a1.5 1.5 0 0 1 1.5-1.5h7A2.5 2.5 0 0 0 22 16V4.5z"/></svg>
+        </span>
+        <span class="nav-label">Словарь</span>
+      </button>
+
       <button type="button" class="nav-item" data-tab="profile" id="nav-profile">
         <span class="nav-icon" aria-hidden="true">
-          <svg class="svg-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <svg class="svg-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>
         </span>
-        <span class="nav-label">Настройки</span>
+        <span class="nav-label">Профиль</span>
       </button>
     </nav>
   </div>
+
+  <!-- Нативное модальное окно (<dialog>) для карточек слов, добавления слов и подтверждений -->
+  <dialog id="app-modal" class="app-modal"></dialog>
+
+  <!-- Централизованный live-region для уведомлений -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="./src/app.js"></script>
 </body>

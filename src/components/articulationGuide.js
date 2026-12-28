@@ -1,5 +1,5 @@
 import { icon } from '../icons.js';
-import { playSyllable } from '../audio.js';
+import { triggerSpeakWithFeedback } from '../ui.js';
 
 const ARTICULATION_TABS = [
   {
@@ -199,7 +199,7 @@ const ARTICULATION_TABS = [
   }
 ];
 
-export function mountArticulationGuide(container, { getSpeed }) {
+export function mountArticulationGuide(container, { getSpeed, showToast = null }) {
   let activeId = ARTICULATION_TABS[0].id;
 
   function render() {
@@ -243,7 +243,7 @@ export function mountArticulationGuide(container, { getSpeed }) {
 
     container.querySelectorAll('[data-art-play]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        playSyllable(btn.dataset.artPlay, getSpeed());
+        triggerSpeakWithFeedback(btn, btn.dataset.artPlay, { speed: getSpeed(), isSyllable: true, showToast });
       });
     });
   }

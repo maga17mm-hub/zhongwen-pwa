@@ -1,3 +1,8 @@
+// Раздел «Практика»:
+// 1. Реальное интервальное повторение (SM-2)
+// 2. Смешанная практика (перевод, аудирование, ввод пиньиня, пропуски, сборка фраз)
+// 3. Все 6 специализированных тренажёров (Pinyin, Тоны+микрофон, Иероглифы+田字格, Слова+ввод пиньиня+пары, Грамматика, Аудирование)
+
 import {
   TOPICS,
   PINYIN_INITIAL_GROUPS,
@@ -7,19 +12,31 @@ import {
   KEY_RADICALS,
   SENTENCE_BUILDERS
 } from '../data/curriculum.js';
-import { speakChinese } from '../audio.js';
+import {
+  COURSE_DICTIONARY,
+  DICTIONARY_BY_CHAR,
+  getAllDictionaryWords,
+  normalizePinyinSearch,
+  stripSpaces
+} from '../data/dictionary.js';
+import {
+  getDueReviewChars,
+  getSrsSummary,
+  reviewWordSrs,
+  seedStarterSrsWords,
+  recordActivity
+} from '../storage.js';
 import { icon } from '../icons.js';
 import { createPitchLab } from './pitchLab.js';
 import { createHanziPad } from './hanziPad.js';
 import { mountSyllableBuilder, mountRandomSyllables, mountReadingDrills } from './phoneticsLab.js';
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+import {
+  escapeHtml,
+  getToneMeta,
+  pluralizeRu,
+  renderEmptyState,
+  triggerSpeakWithFeedback
+} from '../ui.js';
 
 function shuffle(arr) {
   const copy = [...arr];
@@ -54,115 +71,678 @@ function buildTopicQuizPool(filterFn) {
   return items;
 }
 
-function buildVocabPool() {
-  const seen = new Set();
-  const list = [];
-  TOPICS.forEach((t) => {
-    (t.vocab || []).forEach((v) => {
-      const k = `${v.char}|${v.py}`;
-      if (!seen.has(k)) {
-        seen.add(k);
-        list.push({ ...v, topicId: t.id, blockId: t.blockId });
-      }
-    });
-  });
-  return list;
+function isPinyinAnswerMatch(userInput, targetPy) {
+  const userNorm = stripSpaces(normalizePinyinSearch(userInput)).replace(/[1-5]/g, '');
+  const targetNorm = stripSpaces(normalizePinyinSearch(targetPy)).replace(/[1-5]/g, '');
+  return Boolean(userNorm) && userNorm === targetNorm;
 }
 
 export function renderQuizView(root, ctx) {
   cleanupQuizStage(root);
-  const { state, activeQuizMode, setActiveQuizMode, showToast } = ctx;
+  const { state, activeQuizMode, setActiveQuizMode, showToast, refreshChrome } = ctx;
 
   if (!activeQuizMode) {
-    renderQuizHub(root, setActiveQuizMode);
+    renderPracticeHub(root, ctx);
     return;
   }
 
+  const modeTitles = {
+    srs: 'Повторение слов (SRS)',
+    mixed: 'Смешанная практика',
+    traps: 'Тренировка Pinyin и чтения',
+    tones: 'Тренировка тонов',
+    hanzi: 'Тренировка иероглифов',
+    words: 'Слова, пиньинь и пары',
+    grammar: 'Грамматика и фразы',
+    listening: 'Аудирование'
+  };
+
   root.innerHTML = `
-    <div class="row-between">
-      <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-back">${icon('back', 14)} Все тренажёры</button>
+    <div class="stack view-enter">
+      <div class="row-between">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-quiz-back">
+          ${icon('back', 15)} Все режимы практики
+        </button>
+        <span class="tag">${escapeHtml(modeTitles[activeQuizMode] || 'Практика')}</span>
+      </div>
+      <div id="quiz-stage" class="stack"></div>
     </div>
-    <div id="quiz-stage" class="stack"></div>
   `;
-  root.querySelector('#btn-quiz-back').addEventListener('click', () => {
+
+  root.querySelector('#btn-quiz-back')?.addEventListener('click', () => {
     cleanupQuizStage(root);
     setActiveQuizMode(null);
   });
 
   const stage = root.querySelector('#quiz-stage');
-  if (activeQuizMode === 'traps') runPinyinTrainer(stage, state);
-  else if (activeQuizMode === 'tones') runTonesTrainer(stage, state, (fn) => { root._quizCleanup = fn; });
-  else if (activeQuizMode === 'hanzi') runHanziTrainer(stage, state, (fn) => { root._quizCleanup = fn; });
-  else if (activeQuizMode === 'words') runWordsTrainer(stage, state, showToast);
-  else if (activeQuizMode === 'grammar') runGrammarTrainer(stage, state);
-  else if (activeQuizMode === 'listening') runListeningTrainer(stage, state);
+  if (activeQuizMode === 'srs') runSrsSession(stage, state, showToast, refreshChrome, setActiveQuizMode);
+  else if (activeQuizMode === 'mixed') runMixedPractice(stage, state, showToast, refreshChrome, setActiveQuizMode);
+  else if (activeQuizMode === 'traps') runPinyinTrainer(stage, state, showToast);
+  else if (activeQuizMode === 'tones') runTonesTrainer(stage, state, showToast, (fn) => { root._quizCleanup = fn; });
+  else if (activeQuizMode === 'hanzi') runHanziTrainer(stage, state, showToast, refreshChrome, (fn) => { root._quizCleanup = fn; });
+  else if (activeQuizMode === 'words') runWordsTrainer(stage, state, showToast, refreshChrome);
+  else if (activeQuizMode === 'grammar') runGrammarTrainer(stage, state, showToast, refreshChrome);
+  else if (activeQuizMode === 'listening') runListeningTrainer(stage, state, showToast, refreshChrome);
 }
 
-function renderQuizHub(root, setActiveQuizMode) {
+function renderPracticeHub(root, ctx) {
+  const { state, setActiveQuizMode, showToast, refreshChrome } = ctx;
+  const srs = getSrsSummary(state);
+
   const modes = [
     {
-      id: 'traps',
-      badge: 'Блок 0 · Pinyin',
-      title: '1. Тренажёр Pinyin и чтения',
-      desc: 'Звуки по аудио, сравнение пар b/p, zh/ch/sh, j/q/x, сборка слогов, случайные слоги и чтение фраз.'
-    },
-    {
-      id: 'tones',
-      badge: 'Чжао + Голос',
-      title: '2. Тренажёр тонов',
-      desc: 'Слуховое различение 4 тонов, матрица 20 пар тонов и визуальный график вашего голоса.'
-    },
-    {
-      id: 'hanzi',
-      badge: 'Иероглифика',
-      title: '3. Тренажёр иероглифов',
-      desc: '32 ключевых радикала (部首), узнавание знаков и прописи на сетке 田字格.'
+      id: 'mixed',
+      iconName: 'sparkles',
+      badge: '8 заданий',
+      title: 'Смешанная практика',
+      desc: 'Быстрая тренировка из перевода, ввода пиньиня, заполнения пропусков, аудирования и сборки фраз.',
+      featured: true
     },
     {
       id: 'words',
-      badge: 'Лексика',
-      title: '4. Тренажёр слов и пар',
-      desc: 'Перевод китайских слов на русский и сопоставление пар 4×4 со звучанием.'
+      iconName: 'bookOpen',
+      badge: 'Лексика + Pinyin',
+      title: 'Повторение слов и ввод пиньиня',
+      desc: 'Перевод слов, ручной ввод пиньиня и сопоставление пар 4×4 со звучанием.'
+    },
+    {
+      id: 'tones',
+      iconName: 'mic',
+      badge: 'Чжао + Микрофон',
+      title: 'Тренировка тонов',
+      desc: '4 тона на слух, матрица 20 пар тонов (4×5) и живой график вашего голоса.'
+    },
+    {
+      id: 'traps',
+      iconName: 'volume',
+      badge: 'Фонетика',
+      title: 'Тренировка Pinyin и чтения',
+      desc: 'Похожие пары b/p, zh/ch/sh, j/q/x, конструктор слогов, случайные слоги и чтение фраз.'
+    },
+    {
+      id: 'hanzi',
+      iconName: 'pen',
+      badge: 'Прописи 田字格',
+      title: 'Тренировка иероглифов',
+      desc: '32 ключевых радикала (部首), узнавание иероглифов и практика порядка черт.'
     },
     {
       id: 'grammar',
+      iconName: 'layers',
       badge: 'Конструкции',
-      title: '5. Тренажёр грамматики',
-      desc: 'Сборка предложений по порядку слов и отработка грамматических конструкций.'
+      title: 'Грамматика и предложения',
+      desc: 'Сборка китайских фраз по порядку слов и выбор правильной конструкции.'
     },
     {
       id: 'listening',
-      badge: 'Аудио',
-      title: '6. Тренажёр аудирования',
-      desc: 'Прослушивание живой китайской речи и диалоговых реплик с самопроверкой.'
+      iconName: 'headphones',
+      badge: 'Речь носителя',
+      title: 'Аудирование',
+      desc: 'Понимание живой китайской речи и диалогов на слух с мгновенным разбором.'
     }
   ];
 
   root.innerHTML = `
-    <section class="stack">
-      <div class="row-between" style="padding:2px 2px">
-        <h1 class="section-title">Тренажёры</h1>
-      </div>
-      ${modes.map((m) => `
-        <article class="card stack-sm">
-          <div class="row-between">
-            <strong>${escapeHtml(m.title)}</strong>
-            <span class="tag">${escapeHtml(m.badge)}</span>
+    <div class="stack-lg view-enter">
+      <header class="stack-sm" style="gap:0.2rem">
+        <h1 class="page-title">Практика</h1>
+        <p class="small muted">Закрепляйте слова, тоны, иероглифы и понимание на слух в удобном темпе</p>
+      </header>
+
+      <!-- Карточка интервального повторения SM-2 -->
+      <section class="hero-lesson-card" aria-label="Интервальное повторение слов">
+        <div class="row-between wrap">
+          <div class="row" style="gap:0.5rem">
+            <span class="tag tag-accent">Интервальное повторение · SM-2</span>
+            ${srs.mastered > 0 ? `<span class="tag tag-jade">Освоено: ${srs.mastered}</span>` : ''}
           </div>
-          <p class="small muted">${escapeHtml(m.desc)}</p>
-          <button type="button" class="btn btn-primary btn-sm" data-start-quiz="${m.id}">Открыть</button>
-        </article>
-      `).join('')}
-    </section>
+          <span class="caption tabular">В словаре: ${srs.totalTracked}</span>
+        </div>
+
+        <div class="stack-sm" style="gap:0.25rem">
+          <h2 class="section-title">
+            ${srs.due > 0
+              ? `К повторению: ${srs.due} ${pluralizeRu(srs.due, 'слово', 'слова', 'слов')}`
+              : srs.totalTracked === 0
+                ? 'Запустите умное повторение слов'
+                : 'Все слова повторены на сегодня'}
+          </h2>
+          <p class="small secondary">
+            ${srs.due > 0
+              ? 'Алгоритм SM-2 показывает слова прямо перед тем, как они начнут забываться.'
+              : srs.totalTracked === 0
+                ? 'Добавьте 8 главных слов новичка (你好, 谢谢, 我, 是…) или пройдите урок, чтобы наполнить очередь.'
+                : 'Возвращайтесь завтра или потренируйтесь в свободных режимах ниже.'}
+          </p>
+        </div>
+
+        <div class="row wrap">
+          ${srs.due > 0 ? `
+            <button type="button" class="btn btn-primary" id="pr-start-srs">
+              ${icon('repeat', 16)} Начать повторение (${srs.due})
+            </button>
+          ` : srs.totalTracked === 0 ? `
+            <button type="button" class="btn btn-primary" id="pr-seed-srs">
+              ${icon('sparkles', 16)} Добавить 8 первых слов и начать
+            </button>
+          ` : `
+            <button type="button" class="btn btn-outline" id="pr-start-srs-extra">
+              ${icon('repeat', 16)} Повторить вне очереди
+            </button>
+          `}
+        </div>
+      </section>
+
+      <!-- Режимы свободной практики -->
+      <section class="stack-sm" aria-label="Режимы тренировки">
+        <h2 class="eyebrow">Режимы тренировки</h2>
+        <div class="practice-grid">
+          ${modes.map((m) => `
+            <button type="button" class="practice-mode-card ${m.featured ? 'is-featured' : ''}" data-start-quiz="${m.id}">
+              <div class="row-between" style="inline-size:100%">
+                <span class="practice-mode-icon">${icon(m.iconName, 20)}</span>
+                <span class="tag ${m.featured ? 'tag-accent' : ''}">${escapeHtml(m.badge)}</span>
+              </div>
+              <div class="stack-sm" style="gap:0.2rem">
+                <strong style="font-size:1rem">${escapeHtml(m.title)}</strong>
+                <span class="small muted">${escapeHtml(m.desc)}</span>
+              </div>
+              <span class="small" style="font-weight:600; color:${m.featured ? 'var(--accent-text)' : 'var(--ink)'}">
+                Начать ${icon('arrowRight', 14)}
+              </span>
+            </button>
+          `).join('')}
+        </div>
+      </section>
+    </div>
   `;
+
+  root.querySelector('#pr-start-srs')?.addEventListener('click', () => setActiveQuizMode('srs'));
+  root.querySelector('#pr-start-srs-extra')?.addEventListener('click', () => setActiveQuizMode('srs'));
+  root.querySelector('#pr-seed-srs')?.addEventListener('click', () => {
+    seedStarterSrsWords(state);
+    refreshChrome?.();
+    showToast('Добавлено 8 базовых слов в повторение');
+    setActiveQuizMode('srs');
+  });
 
   root.querySelectorAll('[data-start-quiz]').forEach((btn) => {
     btn.addEventListener('click', () => setActiveQuizMode(btn.dataset.startQuiz));
   });
 }
 
-// 1. ТРЕНАЖЁР PINYIN
-function runPinyinTrainer(stage, state) {
+// --- 0. РЕАЛЬНАЯ СЕССИЯ ИНТЕРВАЛЬНОГО ПОВТОРЕНИЯ (SM-2) ---
+function runSrsSession(stage, state, showToast, refreshChrome, setActiveQuizMode) {
+  const allWords = getAllDictionaryWords(state);
+  const byChar = Object.fromEntries(allWords.map((w) => [w.char, w]));
+
+  let dueChars = getDueReviewChars(state).filter((ch) => Boolean(byChar[ch]));
+  // Если срочных нет, позволяем повторить изученные вне очереди
+  if (dueChars.length === 0) {
+    dueChars = Object.keys(state.srs || {}).filter((ch) => Boolean(byChar[ch])).slice(0, 10);
+  }
+  if (dueChars.length === 0) {
+    stage.innerHTML = renderEmptyState({
+      iconName: 'repeat',
+      title: 'Пока нет слов для повторения',
+      description: 'Добавьте 8 базовых слов приветствий или пройдите первый урок — слова сразу появятся в интервальном повторении.',
+      actionHtml: '<button type="button" class="btn btn-primary" id="srs-empty-seed">Добавить 8 базовых слов</button>'
+    });
+    stage.querySelector('#srs-empty-seed')?.addEventListener('click', () => {
+      seedStarterSrsWords(state);
+      refreshChrome?.();
+      runSrsSession(stage, state, showToast, refreshChrome, setActiveQuizMode);
+    });
+    return;
+  }
+
+  const queue = [...dueChars.slice(0, 15)];
+  const totalStart = queue.length;
+  let completed = 0;
+  let revealed = false;
+
+  function draw() {
+    if (queue.length === 0) {
+      refreshChrome?.();
+      stage.innerHTML = `
+        <div class="celebration-card view-enter">
+          <div class="celebration-badge">${icon('check', 30)}</div>
+          <span class="tag tag-jade">Повторение завершено</span>
+          <h2 class="section-title">Отлично! Вы повторили ${completed} ${pluralizeRu(completed, 'слово', 'слова', 'слов')}</h2>
+          <p class="small secondary">Интервалы обновлены по алгоритму SM-2 — каждое слово вернётся в нужный момент.</p>
+          <button type="button" class="btn btn-primary" id="srs-done-back">Вернуться к практике</button>
+        </div>
+      `;
+      stage.querySelector('#srs-done-back')?.addEventListener('click', () => setActiveQuizMode(null));
+      return;
+    }
+
+    const char = queue[0];
+    const word = byChar[char];
+    const tone = getToneMeta(word.tone);
+    const pct = Math.round((completed / Math.max(1, totalStart)) * 100);
+
+    stage.innerHTML = `
+      <div class="stack">
+        <div class="stack-sm" style="gap:0.35rem">
+          <div class="row-between caption">
+            <span>Интервальное повторение</span>
+            <strong class="tabular">Осталось: ${queue.length}</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill jade" style="inline-size:${pct}%"></div>
+          </div>
+        </div>
+
+        <article class="srs-card">
+          <span class="tag">${escapeHtml(tone.short)}</span>
+          <div class="hanzi-hero ${tone.cls}" lang="zh-Hans">${escapeHtml(word.char)}</div>
+
+          <div class="row">
+            <button type="button" class="btn btn-outline btn-sm" id="srs-say-1">${icon('volume', 15)} Произнести</button>
+            <button type="button" class="btn btn-outline btn-sm" id="srs-say-slow">${icon('slow', 15)} 0.7×</button>
+          </div>
+
+          ${!revealed ? `
+            <p class="small muted">Вспомните чтение (Pinyin) и перевод, затем проверьте себя.</p>
+            <button type="button" class="btn btn-primary btn-lg btn-block" id="srs-reveal">Показать ответ</button>
+          ` : `
+            <div class="stack-sm" style="inline-size:100%; padding-top:0.5rem; border-block-start:1px solid var(--border)">
+              <div class="word-focus-py">${escapeHtml(word.py)}</div>
+              <div style="font-size:1.1rem; font-weight:600">${escapeHtml(word.ru)}</div>
+              ${word.breakdown ? `<div class="caption">${escapeHtml(word.breakdown)}</div>` : ''}
+              ${word.example ? `
+                <div class="card-soft row-between" style="text-align:start; margin-top:0.35rem">
+                  <div>
+                    <div class="hanzi" lang="zh-Hans" style="font-weight:600">${escapeHtml(word.example)}</div>
+                    <div class="caption">${escapeHtml(word.examplePy || '')} ${word.exampleRu ? `— ${escapeHtml(word.exampleRu)}` : ''}</div>
+                  </div>
+                  <button type="button" class="icon-btn icon-btn-outline" id="srs-say-ex" aria-label="Слушать пример">${icon('volume', 15)}</button>
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="stack-sm" style="inline-size:100%">
+              <span class="caption">Насколько легко вы вспомнили это слово?</span>
+              <div class="srs-rating-grid">
+                <button type="button" class="srs-rate-btn" data-q="1"><span>Снова</span><small>10 мин</small></button>
+                <button type="button" class="srs-rate-btn" data-q="2"><span>Трудно</span><small>1 день</small></button>
+                <button type="button" class="srs-rate-btn" data-q="3"><span>Хорошо</span><small>1–3 дня</small></button>
+                <button type="button" class="srs-rate-btn" data-q="4"><span>Легко</span><small>4+ дня</small></button>
+              </div>
+            </div>
+          `}
+        </article>
+      </div>
+    `;
+
+    stage.querySelector('#srs-say-1')?.addEventListener('click', (e) => {
+      triggerSpeakWithFeedback(e.currentTarget, word.char, { speed: state.speed, pinyinHint: word.py, showToast });
+    });
+    stage.querySelector('#srs-say-slow')?.addEventListener('click', (e) => {
+      triggerSpeakWithFeedback(e.currentTarget, word.char, { speed: 0.7, pinyinHint: word.py, showToast });
+    });
+    stage.querySelector('#srs-say-ex')?.addEventListener('click', (e) => {
+      triggerSpeakWithFeedback(e.currentTarget, word.example, { speed: state.speed, pinyinHint: word.examplePy, showToast });
+    });
+
+    stage.querySelector('#srs-reveal')?.addEventListener('click', () => {
+      revealed = true;
+      draw();
+    });
+
+    stage.querySelectorAll('[data-q]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const q = Number(btn.dataset.q);
+        reviewWordSrs(state, char, q);
+        refreshChrome?.();
+        queue.shift();
+        if (q === 1) {
+          queue.push(char); // повторяем снова в конце текущей сессии
+        } else {
+          completed += 1;
+        }
+        revealed = false;
+        draw();
+      });
+    });
+  }
+
+  draw();
+}
+
+// --- СМЕШАННАЯ ПРАКТИКА (8 разнообразных заданий) ---
+function runMixedPractice(stage, state, showToast, refreshChrome, setActiveQuizMode) {
+  const dict = shuffle(COURSE_DICTIONARY.filter((w) => w.char && w.py && w.ru));
+  const audioPool = shuffle(buildTopicQuizPool((t, q) => Boolean(q.audio)));
+  const sentences = shuffle(SENTENCE_BUILDERS);
+  const withExamples = shuffle(COURSE_DICTIONARY.filter((w) => w.example && w.example.includes(w.char) && w.example.length > w.char.length + 1));
+
+  const tasks = [];
+  // 1. Выбор перевода
+  if (dict.length >= 4) {
+    const t = dict[0];
+    tasks.push({ type: 'translate', word: t, opts: shuffle([t, ...dict.slice(1, 4)]) });
+  }
+  // 2. Ввод пиньиня
+  if (dict.length >= 5) {
+    tasks.push({ type: 'pinyin-input', word: dict[4] });
+  }
+  // 3. Аудирование
+  if (audioPool.length > 0) {
+    tasks.push({ type: 'audio', q: audioPool[0] });
+  }
+  // 4. Заполнение пропуска
+  if (withExamples.length >= 4) {
+    const w = withExamples[0];
+    const distractors = shuffle(COURSE_DICTIONARY.filter((x) => x.char !== w.char)).slice(0, 3);
+    tasks.push({
+      type: 'cloze',
+      word: w,
+      masked: w.example.replace(w.char, ' ___ '),
+      opts: shuffle([w, ...distractors])
+    });
+  }
+  // 5. Распознавание иероглифа
+  if (dict.length >= 10) {
+    const t = dict[6];
+    tasks.push({ type: 'hanzi-rec', word: t, opts: shuffle([t, ...dict.slice(7, 10)]) });
+  }
+  // 6. Сборка предложения
+  if (sentences.length > 0) {
+    tasks.push({ type: 'sentence', item: sentences[0] });
+  }
+  // 7. Ввод пиньиня #2
+  if (dict.length >= 12) {
+    tasks.push({ type: 'pinyin-input', word: dict[11] });
+  }
+  // 8. Аудирование #2
+  if (audioPool.length > 1) {
+    tasks.push({ type: 'audio', q: audioPool[1] });
+  }
+
+  let idx = 0;
+  let score = 0;
+  let answered = false;
+
+  function draw() {
+    if (idx >= tasks.length) {
+      const pct = Math.round((score / Math.max(1, tasks.length)) * 100);
+      const xp = score * 5 + 10;
+      recordActivity(state, { minutes: 4, exercises: tasks.length, xp });
+      refreshChrome?.();
+      stage.innerHTML = `
+        <div class="celebration-card view-enter">
+          <div class="celebration-badge">${icon('award', 30)}</div>
+          <span class="tag tag-jade">Смешанная практика · +${xp} XP</span>
+          <h2 class="section-title">Результат: ${score} из ${tasks.length} (${pct}%)</h2>
+          <p class="small secondary">Вы потренировали перевод, пиньинь, аудирование и порядок слов в одной сессии.</p>
+          <div class="grid-2" style="inline-size:100%">
+            <button type="button" class="btn btn-outline" id="mx-again">Ещё раз</button>
+            <button type="button" class="btn btn-primary" id="mx-exit">К практике</button>
+          </div>
+        </div>
+      `;
+      stage.querySelector('#mx-again')?.addEventListener('click', () => runMixedPractice(stage, state, showToast, refreshChrome, setActiveQuizMode));
+      stage.querySelector('#mx-exit')?.addEventListener('click', () => setActiveQuizMode(null));
+      return;
+    }
+
+    const task = tasks[idx];
+    const pct = Math.round(((idx + 1) / tasks.length) * 100);
+    const headerHtml = `
+      <div class="stack-sm" style="gap:0.35rem">
+        <div class="row-between caption">
+          <span>Задание ${idx + 1} из ${tasks.length}</span>
+          <strong class="tabular">Верно: ${score}</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="inline-size:${pct}%"></div>
+        </div>
+      </div>
+    `;
+
+    if (task.type === 'translate' || task.type === 'hanzi-rec') {
+      const w = task.word;
+      const isHanziRec = task.type === 'hanzi-rec';
+      stage.innerHTML = `
+        ${headerHtml}
+        <div class="card stack">
+          <div class="row-between">
+            <strong>${isHanziRec ? 'Узнайте иероглиф' : 'Выберите перевод слова'}</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="mx-say">${icon('volume', 14)} Слушать</button>
+          </div>
+          <div class="word-focus-center">
+            <div class="hanzi-lg" lang="zh-Hans">${escapeHtml(w.char)}</div>
+            ${!isHanziRec ? `<div class="small" style="font-weight:700">${escapeHtml(w.py)}</div>` : ''}
+          </div>
+          <div class="stack-sm">
+            ${task.opts.map((o) => `
+              <button type="button" class="quiz-option" data-mx-opt="${escapeHtml(o.char)}">
+                <span><strong>${escapeHtml(o.ru)}</strong></span>
+                ${isHanziRec ? `<span class="caption">${escapeHtml(o.py)}</span>` : ''}
+              </button>
+            `).join('')}
+          </div>
+          <div id="mx-fb" class="small"></div>
+          <button type="button" class="btn btn-primary btn-block hidden" id="mx-next">Далее ${icon('arrowRight', 15)}</button>
+        </div>
+      `;
+      stage.querySelector('#mx-say')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, w.char, { speed: state.speed, pinyinHint: w.py, showToast }));
+      stage.querySelectorAll('[data-mx-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (answered) return;
+          answered = true;
+          const ok = btn.dataset.mxOpt === w.char;
+          if (ok) score += 1;
+          state.quizStats.answered += 1;
+          if (ok) state.quizStats.correct += 1;
+          stage.querySelectorAll('[data-mx-opt]').forEach((b) => {
+            b.disabled = true;
+            if (b.dataset.mxOpt === w.char) b.classList.add('correct');
+            else if (b === btn && !ok) b.classList.add('wrong');
+          });
+          stage.querySelector('#mx-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно!' : '✕ Ошибка.'}</strong> <span lang="zh-Hans">${escapeHtml(w.char)}</span> (${escapeHtml(w.py)}) — ${escapeHtml(w.ru)}.`;
+          stage.querySelector('#mx-next').classList.remove('hidden');
+        });
+      });
+      stage.querySelector('#mx-next')?.addEventListener('click', () => { idx += 1; answered = false; draw(); });
+    } else if (task.type === 'pinyin-input') {
+      const w = task.word;
+      stage.innerHTML = `
+        ${headerHtml}
+        <div class="card stack">
+          <div class="row-between">
+            <strong>Введите Pinyin для слова</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="mx-say">${icon('volume', 14)} Подсказка звука</button>
+          </div>
+          <div class="word-focus-center">
+            <div class="hanzi-lg" lang="zh-Hans">${escapeHtml(w.char)}</div>
+            <div class="small secondary">${escapeHtml(w.ru)}</div>
+          </div>
+          <form id="mx-py-form" class="stack-sm">
+            <label for="mx-py-inp" class="caption">Можно вводить без знаков тонов (например: ni hao или nihao)</label>
+            <input id="mx-py-inp" class="input" type="text" placeholder="Введите чтение латиницей..." autocomplete="off" autocapitalize="none" spellcheck="false">
+            <button type="submit" class="btn btn-primary btn-block" id="mx-py-submit">Проверить</button>
+          </form>
+          <div id="mx-fb" class="small"></div>
+          <button type="button" class="btn btn-primary btn-block hidden" id="mx-next">Далее ${icon('arrowRight', 15)}</button>
+        </div>
+      `;
+      stage.querySelector('#mx-say')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, w.char, { speed: state.speed, pinyinHint: w.py, showToast }));
+      stage.querySelector('#mx-py-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (answered) return;
+        const val = stage.querySelector('#mx-py-inp').value.trim();
+        if (!val) { showToast('Введите пиньинь'); return; }
+        answered = true;
+        const ok = isPinyinAnswerMatch(val, w.py);
+        if (ok) score += 1;
+        state.quizStats.answered += 1;
+        if (ok) state.quizStats.correct += 1;
+        stage.querySelector('#mx-py-inp').disabled = true;
+        stage.querySelector('#mx-py-submit').classList.add('hidden');
+        stage.querySelector('#mx-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Отлично!' : '✕ Другое чтение.'}</strong> Правильно: <b>${escapeHtml(w.py)}</b> (<span lang="zh-Hans">${escapeHtml(w.char)}</span>).`;
+        stage.querySelector('#mx-next').classList.remove('hidden');
+      });
+      stage.querySelector('#mx-next')?.addEventListener('click', () => { idx += 1; answered = false; draw(); });
+    } else if (task.type === 'cloze') {
+      const w = task.word;
+      stage.innerHTML = `
+        ${headerHtml}
+        <div class="card stack">
+          <div class="row-between">
+            <strong>Заполните пропуск в предложении</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="mx-say">${icon('volume', 14)} Фраза</button>
+          </div>
+          <div class="word-focus-center">
+            <div class="hanzi-md" lang="zh-Hans">${escapeHtml(task.masked)}</div>
+            ${w.exampleRu ? `<div class="small muted">${escapeHtml(w.exampleRu)}</div>` : ''}
+          </div>
+          <div class="grid-2">
+            ${task.opts.map((o) => `
+              <button type="button" class="quiz-option" style="justify-content:center" data-mx-opt="${escapeHtml(o.char)}">
+                <span class="hanzi-md" lang="zh-Hans">${escapeHtml(o.char)}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div id="mx-fb" class="small"></div>
+          <button type="button" class="btn btn-primary btn-block hidden" id="mx-next">Далее ${icon('arrowRight', 15)}</button>
+        </div>
+      `;
+      stage.querySelector('#mx-say')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, w.example, { speed: state.speed, pinyinHint: w.examplePy, showToast }));
+      stage.querySelectorAll('[data-mx-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (answered) return;
+          answered = true;
+          const ok = btn.dataset.mxOpt === w.char;
+          if (ok) score += 1;
+          state.quizStats.answered += 1;
+          if (ok) state.quizStats.correct += 1;
+          stage.querySelectorAll('[data-mx-opt]').forEach((b) => {
+            b.disabled = true;
+            if (b.dataset.mxOpt === w.char) b.classList.add('correct');
+            else if (b === btn && !ok) b.classList.add('wrong');
+          });
+          stage.querySelector('#mx-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно!' : '✕ Неверно.'}</strong> <span lang="zh-Hans">${escapeHtml(w.example)}</span> (${escapeHtml(w.examplePy || w.py)}).`;
+          stage.querySelector('#mx-next').classList.remove('hidden');
+        });
+      });
+      stage.querySelector('#mx-next')?.addEventListener('click', () => { idx += 1; answered = false; draw(); });
+    } else if (task.type === 'audio') {
+      const q = task.q;
+      stage.innerHTML = `
+        ${headerHtml}
+        <div class="card stack">
+          <strong>Прослушайте и выберите верный ответ</strong>
+          <div class="word-focus-center">
+            <div class="row">
+              <button type="button" class="btn btn-primary btn-sm" id="mx-a1">${icon('volume', 15)} Прослушать</button>
+              <button type="button" class="btn btn-outline btn-sm" id="mx-a2">${icon('slow', 15)} 0.7×</button>
+            </div>
+            <div class="small secondary" style="margin-top:0.35rem">${escapeHtml(q.prompt)}</div>
+          </div>
+          <div class="stack-sm">
+            ${q.options.map((o, oi) => `<button type="button" class="quiz-option" data-mx-ai="${oi}"><span>${escapeHtml(o)}</span></button>`).join('')}
+          </div>
+          <div id="mx-fb" class="small"></div>
+          <button type="button" class="btn btn-primary btn-block hidden" id="mx-next">Далее ${icon('arrowRight', 15)}</button>
+        </div>
+      `;
+      stage.querySelector('#mx-a1')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, q.audio, { speed: state.speed, showToast }));
+      stage.querySelector('#mx-a2')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, q.audio, { speed: 0.7, showToast }));
+      stage.querySelectorAll('[data-mx-ai]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (answered) return;
+          answered = true;
+          const ok = Number(btn.dataset.mxAi) === q.correctIndex;
+          if (ok) score += 1;
+          state.quizStats.answered += 1;
+          if (ok) state.quizStats.correct += 1;
+          stage.querySelectorAll('[data-mx-ai]').forEach((b) => {
+            b.disabled = true;
+            if (Number(b.dataset.mxAi) === q.correctIndex) b.classList.add('correct');
+            else if (b === btn && !ok) b.classList.add('wrong');
+          });
+          stage.querySelector('#mx-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно!' : '✕ Ошибка.'}</strong> ${escapeHtml(q.explain || '')}`;
+          stage.querySelector('#mx-next').classList.remove('hidden');
+        });
+      });
+      stage.querySelector('#mx-next')?.addEventListener('click', () => { idx += 1; answered = false; draw(); });
+    } else if (task.type === 'sentence') {
+      const item = task.item;
+      const bank = shuffle(item.tiles).map((t, i) => ({ ...t, _uid: `m-${i}-${t.char}` }));
+      let picked = [];
+      let checked = false;
+      const drawSent = () => {
+        const pickedIds = new Set(picked.map((p) => p._uid));
+        stage.innerHTML = `
+          ${headerHtml}
+          <div class="card stack">
+            <strong>Соберите предложение по-китайски</strong>
+            <div class="card-soft">
+              <div class="caption">Переведите на китайский:</div>
+              <div style="font-size:1.05rem; font-weight:700; margin-top:0.2rem">${escapeHtml(item.ru)}</div>
+            </div>
+            <div class="sentence-dropzone">
+              ${picked.length === 0
+                ? '<span class="small muted">Нажимайте на слова ниже по порядку...</span>'
+                : picked.map((t, pi) => `<button type="button" class="word-tile picked" data-rem="${pi}"><span lang="zh-Hans">${t.char}</span> <span class="caption">${t.py}</span></button>`).join('')}
+            </div>
+            <div class="row wrap">
+              ${bank.map((t, bi) => `<button type="button" class="word-tile" data-add="${bi}" ${pickedIds.has(t._uid) || checked ? 'disabled' : ''}><span lang="zh-Hans">${t.char}</span> <span class="caption">${t.py}</span></button>`).join('')}
+            </div>
+            ${!checked ? `
+              <div class="grid-2">
+                <button type="button" class="btn btn-outline btn-sm" id="mx-s-clear">Сбросить</button>
+                <button type="button" class="btn btn-primary btn-sm" id="mx-s-check" ${picked.length === 0 ? 'disabled' : ''}>Проверить</button>
+              </div>
+            ` : `
+              <div id="mx-s-fb" class="small"></div>
+              <button type="button" class="btn btn-primary btn-block" id="mx-next">Далее ${icon('arrowRight', 15)}</button>
+            `}
+          </div>
+        `;
+        stage.querySelectorAll('[data-add]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const tile = bank[Number(b.dataset.add)];
+            picked.push(tile);
+            triggerSpeakWithFeedback(b, tile.char, { speed: state.speed, pinyinHint: tile.py, showToast });
+            drawSent();
+          });
+        });
+        stage.querySelectorAll('[data-rem]').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (checked) return;
+            picked.splice(Number(b.dataset.rem), 1);
+            drawSent();
+          });
+        });
+        stage.querySelector('#mx-s-clear')?.addEventListener('click', () => { picked = []; drawSent(); });
+        stage.querySelector('#mx-s-check')?.addEventListener('click', (e) => {
+          checked = true;
+          const ok = picked.map((p) => p.char).join('') === item.answer.join('');
+          if (ok) score += 1;
+          state.quizStats.answered += 1;
+          if (ok) state.quizStats.correct += 1;
+          triggerSpeakWithFeedback(e.currentTarget, item.answer.join(''), { speed: state.speed, pinyinHint: item.py, showToast });
+          drawSent();
+          const fb = stage.querySelector('#mx-s-fb');
+          if (fb) {
+            fb.innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно!' : '✕ Порядок другой.'}</strong> <span lang="zh-Hans">${escapeHtml(item.answer.join(''))}</span> (${escapeHtml(item.py)})`;
+          }
+        });
+        stage.querySelector('#mx-next')?.addEventListener('click', () => { idx += 1; answered = false; draw(); });
+      };
+      drawSent();
+    }
+  }
+
+  draw();
+}
+
+// --- 1. ТРЕНАЖЁР PINYIN ---
+function runPinyinTrainer(stage, state, showToast) {
   let subMode = 'pairs';
   const flatInitials = PINYIN_INITIAL_GROUPS.flatMap((g) => g.items);
 
@@ -171,7 +751,7 @@ function runPinyinTrainer(stage, state) {
       <div class="row wrap" id="py-sub">
         <button type="button" class="chip ${subMode === 'pairs' ? 'active' : ''}" data-pm="pairs">Сравнение пар</button>
         <button type="button" class="chip ${subMode === 'syllables' ? 'active' : ''}" data-pm="syllables">Звук по аудио</button>
-        <button type="button" class="chip ${subMode === 'builder' ? 'active' : ''}" data-pm="builder">Собери слог</button>
+        <button type="button" class="chip ${subMode === 'builder' ? 'active' : ''}" data-pm="builder">Конструктор слогов</button>
         <button type="button" class="chip ${subMode === 'random' ? 'active' : ''}" data-pm="random">Случайные слоги</button>
         <button type="button" class="chip ${subMode === 'reading' ? 'active' : ''}" data-pm="reading">Чтение фраз</button>
       </div>
@@ -184,19 +764,17 @@ function runPinyinTrainer(stage, state) {
       });
     });
     const inner = stage.querySelector('#py-inner');
-    if (subMode === 'pairs') {
-      runPairsSub(inner);
-    } else if (subMode === 'syllables') {
-      runSyllableSub(inner);
-    } else if (subMode === 'builder') {
-      inner.innerHTML = '<div class="card stack"><strong>Составление слогов из инициалей и финалей</strong><div id="py-lab-slot"></div></div>';
-      mountSyllableBuilder(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed });
+    if (subMode === 'pairs') runPairsSub(inner);
+    else if (subMode === 'syllables') runSyllableSub(inner);
+    else if (subMode === 'builder') {
+      inner.innerHTML = '<div class="card stack"><h2 class="card-title">Составление слогов (инициаль + финаль)</h2><div id="py-lab-slot"></div></div>';
+      mountSyllableBuilder(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed, showToast });
     } else if (subMode === 'random') {
-      inner.innerHTML = '<div class="card stack"><strong>Чтение случайно сгенерированных слогов</strong><div id="py-lab-slot"></div></div>';
-      mountRandomSyllables(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed });
-    } else if (subMode === 'reading') {
-      inner.innerHTML = '<div class="card stack"><strong>Чтение слов и коротких предложений</strong><div id="py-lab-slot"></div></div>';
-      mountReadingDrills(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed });
+      inner.innerHTML = '<div class="card stack"><h2 class="card-title">Чтение случайных слогов</h2><div id="py-lab-slot"></div></div>';
+      mountRandomSyllables(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed, showToast });
+    } else {
+      inner.innerHTML = '<div class="card stack"><h2 class="card-title">Постепенное чтение слов и фраз</h2><div id="py-lab-slot"></div></div>';
+      mountReadingDrills(inner.querySelector('#py-lab-slot'), { getSpeed: () => state.speed, showToast });
     }
   }
 
@@ -207,8 +785,8 @@ function runPinyinTrainer(stage, state) {
       const q = MINIMAL_PAIR_CHALLENGES[idx % MINIMAL_PAIR_CHALLENGES.length];
       targetBox.innerHTML = `
         <div class="card stack">
-          <strong>Различение похожих звуков</strong>
-          <p class="small">${escapeHtml(q.prompt)}</p>
+          <h2 class="card-title">Различение похожих звуков</h2>
+          <p class="small secondary">${escapeHtml(q.prompt)}</p>
           <div class="row">
             <button type="button" class="btn btn-primary btn-sm" id="mp-say">${icon('volume', 14)} Прослушать</button>
             <button type="button" class="btn btn-outline btn-sm" id="mp-slow">${icon('slow', 14)} 0.7×</button>
@@ -216,34 +794,35 @@ function runPinyinTrainer(stage, state) {
           <div class="stack-sm">
             ${q.options.map((o) => `
               <button type="button" class="quiz-option" data-mp-py="${escapeHtml(o.py)}">
-                <span><strong>${escapeHtml(o.py)}</strong> (${escapeHtml(o.hanzi)})</span>
-                <span class="small muted">${escapeHtml(o.label)}</span>
+                <span><strong>${escapeHtml(o.py)}</strong> (<span lang="zh-Hans">${escapeHtml(o.hanzi)}</span>)</span>
+                <span class="caption">${escapeHtml(o.label)}</span>
               </button>
             `).join('')}
           </div>
           <div id="mp-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="mp-next">Следующая пара →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="mp-next">Следующая пара ${icon('arrowRight', 15)}</button>
         </div>
       `;
-      targetBox.querySelector('#mp-say').addEventListener('click', () => speakChinese(q.target.py, { speed: state.speed }));
-      targetBox.querySelector('#mp-slow').addEventListener('click', () => speakChinese(q.target.py, { speed: 0.7 }));
+      targetBox.querySelector('#mp-say')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, q.target.py, { speed: state.speed, showToast }));
+      targetBox.querySelector('#mp-slow')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, q.target.py, { speed: 0.7, showToast }));
 
       targetBox.querySelectorAll('[data-mp-py]').forEach((b) => {
         b.addEventListener('click', () => {
           if (answered) return;
           answered = true;
           const ok = b.dataset.mpPy === q.target.py;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 4 : 1 });
           targetBox.querySelectorAll('[data-mp-py]').forEach((btn) => {
             btn.disabled = true;
             if (btn.dataset.mpPy === q.target.py) btn.classList.add('correct');
             else if (btn === b && !ok) btn.classList.add('wrong');
           });
-          targetBox.querySelector('#mp-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Неверно.'}</strong> ${escapeHtml(q.explanation)}`;
+          targetBox.querySelector('#mp-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Неверно.'}</strong> ${escapeHtml(q.explanation)}`;
           targetBox.querySelector('#mp-next').classList.remove('hidden');
         });
       });
 
-      targetBox.querySelector('#mp-next').addEventListener('click', () => {
+      targetBox.querySelector('#mp-next')?.addEventListener('click', () => {
         idx += 1;
         answered = false;
         draw();
@@ -260,37 +839,38 @@ function runPinyinTrainer(stage, state) {
       const opts = shuffle([target, ...distractors]);
       targetBox.innerHTML = `
         <div class="card stack">
-          <strong>Какой слог вы услышали?</strong>
-          <div class="card-soft" style="text-align:center">
-            <button type="button" class="btn btn-primary" id="sy-play">${icon('volume', 15)} Проиграть слог</button>
+          <h2 class="card-title">Какой слог вы услышали?</h2>
+          <div class="word-focus-center">
+            <button type="button" class="btn btn-primary" id="sy-play">${icon('volume', 16)} Проиграть слог</button>
           </div>
           <div class="grid-2">
             ${opts.map((o) => `
               <button type="button" class="quiz-option" style="justify-content:center" data-sy="${escapeHtml(o.py)}">
-                <strong>${escapeHtml(o.sample)} (${escapeHtml(o.hanzi)})</strong>
+                <strong>${escapeHtml(o.sample)} (<span lang="zh-Hans">${escapeHtml(o.hanzi)}</span>)</strong>
               </button>
             `).join('')}
           </div>
           <div id="sy-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="sy-next">Следующий слог →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="sy-next">Следующий слог ${icon('arrowRight', 15)}</button>
         </div>
       `;
-      targetBox.querySelector('#sy-play').addEventListener('click', () => speakChinese(target.sample, { speed: state.speed }));
+      targetBox.querySelector('#sy-play')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, target.sampleKey || target.sample, { speed: state.speed, isSyllable: Boolean(target.sampleKey), showToast }));
       targetBox.querySelectorAll('[data-sy]').forEach((b) => {
         b.addEventListener('click', () => {
           if (answered) return;
           answered = true;
           const ok = b.dataset.sy === target.py;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 4 : 1 });
           targetBox.querySelectorAll('[data-sy]').forEach((btn) => {
             btn.disabled = true;
             if (btn.dataset.sy === target.py) btn.classList.add('correct');
             else if (btn === b && !ok) btn.classList.add('wrong');
           });
-          targetBox.querySelector('#sy-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Неверно.'}</strong> ${escapeHtml(target.sample)} — ${escapeHtml(target.guide)}`;
+          targetBox.querySelector('#sy-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Неверно.'}</strong> ${escapeHtml(target.sample)} — ${escapeHtml(target.guide)}`;
           targetBox.querySelector('#sy-next').classList.remove('hidden');
         });
       });
-      targetBox.querySelector('#sy-next').addEventListener('click', () => {
+      targetBox.querySelector('#sy-next')?.addEventListener('click', () => {
         target = flatInitials[Math.floor(Math.random() * flatInitials.length)];
         answered = false;
         draw();
@@ -302,8 +882,8 @@ function runPinyinTrainer(stage, state) {
   renderMode();
 }
 
-// 2. ТРЕНАЖЁР ТОНОВ
-function runTonesTrainer(stage, state, setCleanup) {
+// --- 2. ТРЕНАЖЁР ТОНОВ ---
+function runTonesTrainer(stage, state, showToast, setCleanup) {
   let subMode = 'single';
   let localStop = null;
 
@@ -335,8 +915,11 @@ function runTonesTrainer(stage, state, setCleanup) {
     if (subMode === 'single') runSingleTone(inner);
     else if (subMode === 'pairs') runPairTone(inner);
     else {
-      inner.innerHTML = '<div class="card stack"><strong>Визуальное движение голоса (шкала Чжао и микрофон)</strong><div id="tn-lab"></div></div>';
-      localStop = createPitchLab(inner.querySelector('#tn-lab'), {});
+      inner.innerHTML = '<div class="card stack"><h2 class="card-title">Визуализация тонов по шкале Чжао и микрофон</h2><div id="tn-lab"></div></div>';
+      localStop = createPitchLab(inner.querySelector('#tn-lab'), {
+        showToast,
+        onTonePracticed: () => recordActivity(state, { minutes: 1, exercises: 1, xp: 5 })
+      });
       setCleanup(localStop);
     }
   }
@@ -350,33 +933,34 @@ function runTonesTrainer(stage, state, setCleanup) {
       const options = TONE_QUARTETS.find((q) => q.items.some((x) => x.hanzi === current.hanzi)).items;
       box.innerHTML = `
         <div class="card stack">
-          <strong>Какой это тон?</strong>
-          <div class="card-soft stack-sm" style="text-align:center">
-            <div class="row" style="justify-content:center">
-              <button type="button" class="btn btn-primary" id="qt-play">${icon('volume', 15)} Слушать (${current.hanzi})</button>
+          <h2 class="card-title">Какой это тон?</h2>
+          <div class="word-focus-center">
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="qt-play">${icon('volume', 15)} Слушать (<span lang="zh-Hans">${current.hanzi}</span>)</button>
               <button type="button" class="btn btn-outline" id="qt-slow">${icon('slow', 15)} 0.7×</button>
             </div>
           </div>
           <div class="stack-sm">
             ${options.map((opt) => `
               <button type="button" class="quiz-option" data-opt-tone="${opt.tone}">
-                <span><strong>${opt.tone}-й тон</strong> · ${opt.py} (${opt.hanzi})</span>
-                <span class="small muted">${opt.meaning}</span>
+                <span><strong>${opt.tone}-й тон</strong> · ${opt.py} (<span lang="zh-Hans">${opt.hanzi}</span>)</span>
+                <span class="caption">${opt.meaning}</span>
               </button>
             `).join('')}
           </div>
           <div id="qt-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="qt-next">Следующий вопрос →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="qt-next">Следующий вопрос ${icon('arrowRight', 15)}</button>
         </div>
       `;
-      box.querySelector('#qt-play').addEventListener('click', () => speakChinese(current.py, { speed: state.speed }));
-      box.querySelector('#qt-slow').addEventListener('click', () => speakChinese(current.py, { speed: 0.7 }));
+      box.querySelector('#qt-play')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, current.py, { speed: state.speed, showToast }));
+      box.querySelector('#qt-slow')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, current.py, { speed: 0.7, showToast }));
       box.querySelectorAll('[data-opt-tone]').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (answered) return;
           answered = true;
           const chosen = Number(btn.dataset.optTone);
           const ok = chosen === current.tone;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 4 : 1 });
           box.querySelectorAll('[data-opt-tone]').forEach((b) => {
             b.disabled = true;
             const t = Number(b.dataset.optTone);
@@ -384,16 +968,15 @@ function runTonesTrainer(stage, state, setCleanup) {
             else if (t === chosen && !ok) b.classList.add('wrong');
           });
           box.querySelector('#qt-fb').innerHTML = ok
-            ? `<strong style="color:var(--jade)">Верно.</strong> ${current.tone}-й тон: ${current.py} (${current.meaning}).`
-            : `<strong style="color:var(--danger)">Мимо.</strong> Это ${current.tone}-й тон: ${current.py} (${current.meaning}).`;
+            ? `<strong style="color:var(--jade)">✓ Верно.</strong> ${current.tone}-й тон: ${current.py} (${current.meaning}).`
+            : `<strong style="color:var(--danger)">✕ Мимо.</strong> Это ${current.tone}-й тон: ${current.py} (${current.meaning}).`;
           box.querySelector('#qt-next').classList.remove('hidden');
         });
       });
-      box.querySelector('#qt-next').addEventListener('click', () => {
+      box.querySelector('#qt-next')?.addEventListener('click', () => {
         current = pool[Math.floor(Math.random() * pool.length)];
         answered = false;
         draw();
-        speakChinese(current.py, { speed: state.speed });
       });
     }
     draw();
@@ -410,10 +993,11 @@ function runTonesTrainer(stage, state, setCleanup) {
 
       box.innerHTML = `
         <div class="card stack">
-          <strong>Какая комбинация тонов звучит?</strong>
-          <div class="card-soft stack-sm" style="text-align:center">
-            <div class="hanzi-md">${target.hanzi} <span class="small muted">— ${target.meaning}</span></div>
-            <div class="row" style="justify-content:center">
+          <h2 class="card-title">Какая комбинация тонов звучит?</h2>
+          <div class="word-focus-center">
+            <div class="hanzi-md" lang="zh-Hans">${target.hanzi}</div>
+            <div class="small muted">${target.meaning}</div>
+            <div class="row" style="margin-top:0.4rem">
               <button type="button" class="btn btn-primary btn-sm" id="tp-play">${icon('volume', 14)} Произнести</button>
               <button type="button" class="btn btn-outline btn-sm" id="tp-slow">${icon('slow', 14)} 0.7×</button>
             </div>
@@ -424,33 +1008,34 @@ function runTonesTrainer(stage, state, setCleanup) {
               return `
                 <button type="button" class="quiz-option" data-tp="${code}">
                   <span><strong>Пара ${code}</strong> ${code === '3+3' ? '(звучит 2+3)' : ''}</span>
-                  <span class="small muted">${o.t2 === 0 ? 'нейтральный хвост' : ''}</span>
+                  <span class="caption">${o.t2 === 0 ? 'нейтральный хвост' : ''}</span>
                 </button>
               `;
             }).join('')}
           </div>
           <div id="tp-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="tp-next">Следующая пара →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="tp-next">Следующая пара ${icon('arrowRight', 15)}</button>
         </div>
       `;
-      box.querySelector('#tp-play').addEventListener('click', () => speakChinese(target.hanzi, { speed: state.speed }));
-      box.querySelector('#tp-slow').addEventListener('click', () => speakChinese(target.hanzi, { speed: 0.7 }));
+      box.querySelector('#tp-play')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, target.hanzi, { speed: state.speed, pinyinHint: target.py, showToast }));
+      box.querySelector('#tp-slow')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, target.hanzi, { speed: 0.7, pinyinHint: target.py, showToast }));
       box.querySelectorAll('[data-tp]').forEach((btn) => {
         btn.addEventListener('click', () => {
           if (answered) return;
           answered = true;
           const chosen = btn.dataset.tp;
           const ok = chosen === targetCode;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 5 : 1 });
           box.querySelectorAll('[data-tp]').forEach((b) => {
             b.disabled = true;
             if (b.dataset.tp === targetCode) b.classList.add('correct');
             else if (b.dataset.tp === chosen && !ok) b.classList.add('wrong');
           });
-          box.querySelector('#tp-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Ошибка.'}</strong> ${target.hanzi} (${target.py}) — <b>${targetCode}</b>. ${target.note}.`;
+          box.querySelector('#tp-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Ошибка.'}</strong> <span lang="zh-Hans">${target.hanzi}</span> (${target.py}) — <b>${targetCode}</b>. ${target.note}.`;
           box.querySelector('#tp-next').classList.remove('hidden');
         });
       });
-      box.querySelector('#tp-next').addEventListener('click', () => {
+      box.querySelector('#tp-next')?.addEventListener('click', () => {
         target = TONE_PAIRS_MATRIX[Math.floor(Math.random() * TONE_PAIRS_MATRIX.length)];
         answered = false;
         draw();
@@ -462,11 +1047,11 @@ function runTonesTrainer(stage, state, setCleanup) {
   render();
 }
 
-// 3. ТРЕНАЖЁР ИЕРОГЛИФОВ
-function runHanziTrainer(stage, state, setCleanup) {
+// --- 3. ТРЕНАЖЁР ИЕРОГЛИФОВ ---
+function runHanziTrainer(stage, state, showToast, refreshChrome, setCleanup) {
   let subMode = 'radicals';
   let localStop = null;
-  const vocabPool = buildVocabPool();
+  const vocabPool = COURSE_DICTIONARY;
 
   function clearLocal() {
     if (typeof localStop === 'function') {
@@ -496,8 +1081,21 @@ function runHanziTrainer(stage, state, setCleanup) {
     if (subMode === 'radicals') runRadicalSub(inner);
     else if (subMode === 'recognize') runRecognizeSub(inner);
     else {
-      inner.innerHTML = '<div class="card stack"><strong>Практика порядка черт (田字格)</strong><div id="hz-pad"></div></div>';
-      localStop = createHanziPad(inner.querySelector('#hz-pad'), { speed: state.speed });
+      inner.innerHTML = '<div class="card stack"><h2 class="card-title">Практика порядка черт (田字格)</h2><div id="hz-pad"></div></div>';
+      localStop = createHanziPad(inner.querySelector('#hz-pad'), {
+        speed: state.speed,
+        showToast,
+        onCharacterPracticed: (item, offlineFallback) => {
+          if (offlineFallback) {
+            showToast('Анимация черт требует сеть — используйте сетку 田字格 для прописи');
+            return;
+          }
+          if (!state.studiedHanzi.includes(item.char)) state.studiedHanzi.push(item.char);
+          recordActivity(state, { minutes: 1, exercises: 1, xp: 5 });
+          refreshChrome?.();
+          showToast(`Иероглиф ${item.char} засчитан (+5 XP)`);
+        }
+      });
       setCleanup(localStop);
     }
   }
@@ -512,21 +1110,21 @@ function runHanziTrainer(stage, state, setCleanup) {
 
       box.innerHTML = `
         <div class="card stack">
-          <strong>Что означает этот радикал (部首)?</strong>
-          <div class="card-soft" style="text-align:center">
-            <div class="hanzi-lg">${escapeHtml(target.rad)}</div>
-            <div class="small muted">Встречается в: ${escapeHtml(target.examples)}</div>
+          <h2 class="card-title">Что означает этот радикал (部首)?</h2>
+          <div class="word-focus-center">
+            <div class="hanzi-hero" lang="zh-Hans">${escapeHtml(target.rad)}</div>
+            <div class="caption">Встречается в: ${escapeHtml(target.examples)}</div>
           </div>
           <div class="stack-sm">
             ${opts.map((o) => `
               <button type="button" class="quiz-option" data-rad="${escapeHtml(o.rad)}">
                 <span><strong>${escapeHtml(o.name)}</strong></span>
-                <span class="small muted">${escapeHtml(o.meaning)}</span>
+                <span class="caption">${escapeHtml(o.meaning)}</span>
               </button>
             `).join('')}
           </div>
           <div id="rad-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="rad-next">Следующий ключ →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="rad-next">Следующий ключ ${icon('arrowRight', 15)}</button>
         </div>
       `;
 
@@ -536,17 +1134,18 @@ function runHanziTrainer(stage, state, setCleanup) {
           answered = true;
           const chosen = btn.dataset.rad;
           const ok = chosen === target.rad;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 4 : 1 });
           box.querySelectorAll('[data-rad]').forEach((b) => {
             b.disabled = true;
             if (b.dataset.rad === target.rad) b.classList.add('correct');
             else if (b.dataset.rad === chosen && !ok) b.classList.add('wrong');
           });
-          box.querySelector('#rad-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Неверно.'}</strong> Ключ <b>${escapeHtml(target.rad)}</b> (${escapeHtml(target.py)}) — «${escapeHtml(target.meaning)}».`;
+          box.querySelector('#rad-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Неверно.'}</strong> Ключ <b lang="zh-Hans">${escapeHtml(target.rad)}</b> (${escapeHtml(target.py)}) — «${escapeHtml(target.meaning)}».`;
           box.querySelector('#rad-next').classList.remove('hidden');
         });
       });
 
-      box.querySelector('#rad-next').addEventListener('click', () => {
+      box.querySelector('#rad-next')?.addEventListener('click', () => {
         target = KEY_RADICALS[Math.floor(Math.random() * KEY_RADICALS.length)];
         answered = false;
         draw();
@@ -565,25 +1164,25 @@ function runHanziTrainer(stage, state, setCleanup) {
 
       box.innerHTML = `
         <div class="card stack">
-          <strong>Узнайте иероглиф</strong>
-          <div class="card-soft stack-sm" style="text-align:center">
-            <div class="hanzi-lg">${escapeHtml(target.char)}</div>
-            <button type="button" class="btn btn-outline btn-sm" id="hz-say" style="align-self:center">${icon('volume', 14)} Прослушать</button>
+          <h2 class="card-title">Узнайте иероглиф</h2>
+          <div class="word-focus-center">
+            <div class="hanzi-hero" lang="zh-Hans">${escapeHtml(target.char)}</div>
+            <button type="button" class="btn btn-outline btn-sm" id="hz-say">${icon('volume', 14)} Прослушать</button>
           </div>
           <div class="stack-sm">
             ${opts.map((o) => `
               <button type="button" class="quiz-option" data-hzc="${escapeHtml(o.char)}">
                 <span><strong>${escapeHtml(o.ru)}</strong></span>
-                <span class="small muted">${escapeHtml(o.py)}</span>
+                <span class="caption">${escapeHtml(o.py)}</span>
               </button>
             `).join('')}
           </div>
           <div id="hz-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="hz-next">Следующий знак →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="hz-next">Следующий знак ${icon('arrowRight', 15)}</button>
         </div>
       `;
 
-      box.querySelector('#hz-say').addEventListener('click', () => speakChinese(target.char, { speed: state.speed, pinyinHint: target.py }));
+      box.querySelector('#hz-say')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, target.char, { speed: state.speed, pinyinHint: target.py, showToast }));
 
       box.querySelectorAll('[data-hzc]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -591,17 +1190,18 @@ function runHanziTrainer(stage, state, setCleanup) {
           answered = true;
           const chosen = btn.dataset.hzc;
           const ok = chosen === target.char;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 4 : 1 });
           box.querySelectorAll('[data-hzc]').forEach((b) => {
             b.disabled = true;
             if (b.dataset.hzc === target.char) b.classList.add('correct');
             else if (b.dataset.hzc === chosen && !ok) b.classList.add('wrong');
           });
-          box.querySelector('#hz-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Неверно.'}</strong> ${escapeHtml(target.char)} (${escapeHtml(target.py)}) — «${escapeHtml(target.ru)}».`;
+          box.querySelector('#hz-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Неверно.'}</strong> <span lang="zh-Hans">${escapeHtml(target.char)}</span> (${escapeHtml(target.py)}) — «${escapeHtml(target.ru)}».`;
           box.querySelector('#hz-next').classList.remove('hidden');
         });
       });
 
-      box.querySelector('#hz-next').addEventListener('click', () => {
+      box.querySelector('#hz-next')?.addEventListener('click', () => {
         target = vocabPool[Math.floor(Math.random() * vocabPool.length)];
         answered = false;
         draw();
@@ -613,16 +1213,17 @@ function runHanziTrainer(stage, state, setCleanup) {
   render();
 }
 
-// 4. ТРЕНАЖЁР СЛОВ
-function runWordsTrainer(stage, state, showToast) {
-  const pool = buildVocabPool();
+// --- 4. ТРЕНАЖЁР СЛОВ (Перевод, Ввод пиньиня, Сопоставление 4×4) ---
+function runWordsTrainer(stage, state, showToast, refreshChrome) {
+  const pool = COURSE_DICTIONARY;
   let subMode = 'translate';
 
   function render() {
     stage.innerHTML = `
       <div class="segmented" id="wd-sub">
-        <button type="button" class="${subMode === 'translate' ? 'active' : ''}" data-wm="translate">Перевод слов</button>
-        <button type="button" class="${subMode === 'match' ? 'active' : ''}" data-wm="match">Сопоставление 4×4</button>
+        <button type="button" class="${subMode === 'translate' ? 'active' : ''}" data-wm="translate">Перевод</button>
+        <button type="button" class="${subMode === 'pinyin' ? 'active' : ''}" data-wm="pinyin">Ввод Pinyin</button>
+        <button type="button" class="${subMode === 'match' ? 'active' : ''}" data-wm="match">Пары 4×4</button>
       </div>
       <div id="wd-inner" class="stack"></div>
     `;
@@ -634,6 +1235,7 @@ function runWordsTrainer(stage, state, showToast) {
     });
     const inner = stage.querySelector('#wd-inner');
     if (subMode === 'translate') drawTranslate(inner);
+    else if (subMode === 'pinyin') drawPinyinInput(inner);
     else drawMatch(inner);
   }
 
@@ -645,36 +1247,85 @@ function runWordsTrainer(stage, state, showToast) {
       box.innerHTML = `
         <div class="card stack">
           <div class="row-between">
-            <strong>Выберите перевод слова</strong>
+            <h2 class="card-title">Выберите перевод слова</h2>
             <button type="button" class="btn btn-outline btn-sm" id="wd-say">${icon('volume', 14)} Аудио</button>
           </div>
-          <div class="card-soft" style="text-align:center">
-            <div class="hanzi-lg">${escapeHtml(target.char)}</div>
-            <div class="small muted"><strong>${escapeHtml(target.py)}</strong></div>
+          <div class="word-focus-center">
+            <div class="hanzi-hero" lang="zh-Hans">${escapeHtml(target.char)}</div>
+            <div class="word-focus-py">${escapeHtml(target.py)}</div>
           </div>
           <div class="stack-sm">
             ${opts.map((o) => `<button type="button" class="quiz-option" data-wd="${escapeHtml(o.char)}"><span>${escapeHtml(o.ru)}</span></button>`).join('')}
           </div>
           <div id="wd-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="wd-next">Следующее слово →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="wd-next">Следующее слово ${icon('arrowRight', 15)}</button>
         </div>
       `;
-      box.querySelector('#wd-say').addEventListener('click', () => speakChinese(target.char, { speed: state.speed, pinyinHint: target.py }));
+      box.querySelector('#wd-say')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, target.char, { speed: state.speed, pinyinHint: target.py, showToast }));
       box.querySelectorAll('[data-wd]').forEach((b) => {
         b.addEventListener('click', () => {
           if (answered) return;
           answered = true;
           const ok = b.dataset.wd === target.char;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 4 : 1 });
+          refreshChrome?.();
           box.querySelectorAll('[data-wd]').forEach((btn) => {
             btn.disabled = true;
             if (btn.dataset.wd === target.char) btn.classList.add('correct');
             else if (btn === b && !ok) btn.classList.add('wrong');
           });
-          box.querySelector('#wd-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Ошибка.'}</strong> ${escapeHtml(target.char)} — ${escapeHtml(target.ru)}.`;
+          box.querySelector('#wd-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Ошибка.'}</strong> <span lang="zh-Hans">${escapeHtml(target.char)}</span> — ${escapeHtml(target.ru)}.`;
           box.querySelector('#wd-next').classList.remove('hidden');
         });
       });
-      box.querySelector('#wd-next').addEventListener('click', () => {
+      box.querySelector('#wd-next')?.addEventListener('click', () => {
+        target = pool[Math.floor(Math.random() * pool.length)];
+        answered = false;
+        step();
+      });
+    }
+    step();
+  }
+
+  function drawPinyinInput(box) {
+    let target = pool[Math.floor(Math.random() * pool.length)];
+    let answered = false;
+    function step() {
+      box.innerHTML = `
+        <div class="card stack">
+          <div class="row-between">
+            <h2 class="card-title">Напишите Pinyin</h2>
+            <button type="button" class="btn btn-outline btn-sm" id="wpy-say">${icon('volume', 14)} Аудио</button>
+          </div>
+          <div class="word-focus-center">
+            <div class="hanzi-hero" lang="zh-Hans">${escapeHtml(target.char)}</div>
+            <div class="small secondary">${escapeHtml(target.ru)}</div>
+          </div>
+          <form id="wpy-form" class="stack-sm">
+            <label for="wpy-inp" class="caption">Введите латиницей (знаки тонов не обязательны)</label>
+            <input id="wpy-inp" class="input" type="text" placeholder="Например: ni hao" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <button type="submit" class="btn btn-primary btn-block" id="wpy-submit">Проверить</button>
+          </form>
+          <div id="wpy-fb" class="small"></div>
+          <button type="button" class="btn btn-outline btn-block hidden" id="wpy-next">Следующее слово ${icon('arrowRight', 15)}</button>
+        </div>
+      `;
+      box.querySelector('#wpy-say')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, target.char, { speed: state.speed, pinyinHint: target.py, showToast }));
+      box.querySelector('#wpy-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (answered) return;
+        const val = box.querySelector('#wpy-inp').value.trim();
+        if (!val) { showToast('Введите пиньинь'); return; }
+        answered = true;
+        const ok = isPinyinAnswerMatch(val, target.py);
+        recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 5 : 1 });
+        refreshChrome?.();
+        box.querySelector('#wpy-inp').disabled = true;
+        box.querySelector('#wpy-submit').classList.add('hidden');
+        box.querySelector('#wpy-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно!' : '✕ Неточно.'}</strong> Чтение: <b>${escapeHtml(target.py)}</b>.`;
+        box.querySelector('#wpy-next').classList.remove('hidden');
+      });
+      box.querySelector('#wpy-next')?.addEventListener('click', () => {
         target = pool[Math.floor(Math.random() * pool.length)];
         answered = false;
         step();
@@ -693,7 +1344,7 @@ function runWordsTrainer(stage, state, showToast) {
     function step() {
       box.innerHTML = `
         <div class="card stack">
-          <strong>Соедините слова с переводом</strong>
+          <h2 class="card-title">Соедините слова с переводом</h2>
           <div class="match-grid">
             <div class="stack-sm">
               ${leftList.map((l) => `<button type="button" class="match-btn ${matched.has(l.idx) ? 'matched' : selLeft === l.idx ? 'selected' : ''}" data-ml="${l.idx}" ${matched.has(l.idx) ? 'disabled' : ''}>${escapeHtml(l.text)}</button>`).join('')}
@@ -702,14 +1353,16 @@ function runWordsTrainer(stage, state, showToast) {
               ${rightList.map((r) => `<button type="button" class="match-btn ${matched.has(r.idx) ? 'matched' : ''}" data-mr="${r.idx}" ${matched.has(r.idx) ? 'disabled' : ''}>${escapeHtml(r.text)}</button>`).join('')}
             </div>
           </div>
-          ${matched.size === 4 ? '<button type="button" class="btn btn-primary btn-sm" id="wdm-next">Следующие 4 слова →</button>' : '<div class="small muted">Нажмите слева на слово (оно прозвучит), затем справа на перевод.</div>'}
+          ${matched.size === 4
+            ? `<button type="button" class="btn btn-primary btn-block" id="wdm-next">Следующие 4 слова ${icon('arrowRight', 15)}</button>`
+            : '<div class="caption">Нажмите слово слева (оно прозвучит), затем перевод справа.</div>'}
         </div>
       `;
       box.querySelectorAll('[data-ml]').forEach((b) => {
         b.addEventListener('click', () => {
           selLeft = Number(b.dataset.ml);
           const item = leftList.find((x) => x.idx === selLeft);
-          if (item) speakChinese(item.char, { speed: state.speed, pinyinHint: item.py });
+          if (item) triggerSpeakWithFeedback(b, item.char, { speed: state.speed, pinyinHint: item.py, showToast });
           step();
         });
       });
@@ -720,6 +1373,10 @@ function runWordsTrainer(stage, state, showToast) {
           if (mrIdx === selLeft) {
             matched.add(mrIdx);
             selLeft = null;
+            if (matched.size === 4) {
+              recordActivity(state, { minutes: 1, exercises: 4, xp: 8 });
+              refreshChrome?.();
+            }
           } else {
             selLeft = null;
             showToast('Не совпадает — попробуйте ещё');
@@ -727,17 +1384,14 @@ function runWordsTrainer(stage, state, showToast) {
           step();
         });
       });
-      const nxt = box.querySelector('#wdm-next');
-      if (nxt) {
-        nxt.addEventListener('click', () => {
-          chunk = shuffle(pool).slice(0, 4);
-          leftList = chunk.map((w, i) => ({ idx: i, text: `${w.char} (${w.py})`, char: w.char, py: w.py }));
-          rightList = shuffle(chunk.map((w, i) => ({ idx: i, text: w.ru })));
-          selLeft = null;
-          matched.clear();
-          step();
-        });
-      }
+      box.querySelector('#wdm-next')?.addEventListener('click', () => {
+        chunk = shuffle(pool).slice(0, 4);
+        leftList = chunk.map((w, i) => ({ idx: i, text: `${w.char} (${w.py})`, char: w.char, py: w.py }));
+        rightList = shuffle(chunk.map((w, i) => ({ idx: i, text: w.ru })));
+        selLeft = null;
+        matched.clear();
+        step();
+      });
     }
     step();
   }
@@ -745,8 +1399,8 @@ function runWordsTrainer(stage, state, showToast) {
   render();
 }
 
-// 5. ТРЕНАЖЁР ГРАММАТИКИ
-function runGrammarTrainer(stage, state) {
+// --- 5. ТРЕНАЖЁР ГРАММАТИКИ ---
+function runGrammarTrainer(stage, state, showToast, refreshChrome) {
   let subMode = 'construct';
   const grammarQuestions = buildTopicQuizPool((t) => t.blockId === 'block-3' || t.blockId === 'block-6' || t.blockId === 'block-2');
 
@@ -765,7 +1419,7 @@ function runGrammarTrainer(stage, state) {
       });
     });
     const inner = stage.querySelector('#gr-inner');
-    if (subMode === 'construct') runSentenceQuiz(inner, state);
+    if (subMode === 'construct') runSentenceQuiz(inner, state, showToast, refreshChrome);
     else runGrammarChoice(inner);
   }
 
@@ -776,8 +1430,8 @@ function runGrammarTrainer(stage, state) {
     function step() {
       box.innerHTML = `
         <div class="card stack">
-          <div class="row-between">
-            <strong>Грамматическая конструкция</strong>
+          <div class="row-between wrap">
+            <h2 class="card-title">Грамматическая конструкция</h2>
             <span class="tag">${escapeHtml(q.topicTitle)}</span>
           </div>
           <strong>${escapeHtml(q.prompt)}</strong>
@@ -785,7 +1439,7 @@ function runGrammarTrainer(stage, state) {
             ${q.options.map((o, oi) => `<button type="button" class="quiz-option" data-go="${oi}"><span>${escapeHtml(o)}</span></button>`).join('')}
           </div>
           <div id="go-fb" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="go-next">Следующий вопрос →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="go-next">Следующий вопрос ${icon('arrowRight', 15)}</button>
         </div>
       `;
       box.querySelectorAll('[data-go]').forEach((btn) => {
@@ -794,17 +1448,19 @@ function runGrammarTrainer(stage, state) {
           answered = true;
           const chosen = Number(btn.dataset.go);
           const ok = chosen === q.correctIndex;
+          recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 5 : 1 });
+          refreshChrome?.();
           box.querySelectorAll('[data-go]').forEach((b) => {
             b.disabled = true;
             const oi = Number(b.dataset.go);
             if (oi === q.correctIndex) b.classList.add('correct');
             else if (oi === chosen && !ok) b.classList.add('wrong');
           });
-          box.querySelector('#go-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Ошибка.'}</strong> ${escapeHtml(q.explain || '')}`;
+          box.querySelector('#go-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Ошибка.'}</strong> ${escapeHtml(q.explain || '')}`;
           box.querySelector('#go-next').classList.remove('hidden');
         });
       });
-      box.querySelector('#go-next').addEventListener('click', () => {
+      box.querySelector('#go-next')?.addEventListener('click', () => {
         q = grammarQuestions[Math.floor(Math.random() * grammarQuestions.length)];
         answered = false;
         step();
@@ -816,38 +1472,38 @@ function runGrammarTrainer(stage, state) {
   render();
 }
 
-function runSentenceQuiz(stage, state) {
+function runSentenceQuiz(stage, state, showToast, refreshChrome) {
   let idx = 0;
   let picked = [];
   let checked = false;
 
   function render() {
     const item = SENTENCE_BUILDERS[idx % SENTENCE_BUILDERS.length];
-    const bank = shuffle(item.tiles);
+    const bank = shuffle(item.tiles).map((t, i) => ({ ...t, _uid: `${idx}-${i}-${t.char}` }));
 
     function drawStage(currentBank) {
       const pickedIds = new Set(picked.map((p) => p._uid));
       stage.innerHTML = `
         <div class="card stack">
-          <strong>Соберите предложение по-китайски</strong>
+          <h2 class="card-title">Соберите предложение по-китайски</h2>
           <div class="card-soft">
-            <div class="small muted">Переведите на китайский (порядок слов):</div>
-            <div style="font-size:17px; font-weight:700; margin-top:4px">${escapeHtml(item.ru)}</div>
+            <div class="caption">Переведите на китайский (порядок слов):</div>
+            <div style="font-size:1.1rem; font-weight:700; margin-top:0.2rem">${escapeHtml(item.ru)}</div>
           </div>
-          <div class="sentence-dropzone" id="sb-dropzone">
+          <div class="sentence-dropzone">
             ${picked.length === 0
               ? '<span class="small muted">Нажимайте на плитки ниже по порядку...</span>'
-              : picked.map((t, pi) => `<button type="button" class="word-tile picked" data-remove-idx="${pi}">${t.char} <span class="small">${t.py}</span></button>`).join('')}
+              : picked.map((t, pi) => `<button type="button" class="word-tile picked" data-remove-idx="${pi}"><span lang="zh-Hans">${t.char}</span> <span class="caption">${t.py}</span></button>`).join('')}
           </div>
-          <div class="row wrap" id="sb-bank">
-            ${currentBank.map((t, bi) => `<button type="button" class="word-tile" data-add-idx="${bi}" ${pickedIds.has(t._uid) || checked ? 'disabled' : ''}>${t.char} <span class="small muted">${t.py}</span></button>`).join('')}
+          <div class="row wrap">
+            ${currentBank.map((t, bi) => `<button type="button" class="word-tile" data-add-idx="${bi}" ${pickedIds.has(t._uid) || checked ? 'disabled' : ''}><span lang="zh-Hans">${t.char}</span> <span class="caption">${t.py}</span></button>`).join('')}
           </div>
           <div class="grid-2">
             <button type="button" class="btn btn-outline btn-sm" id="sb-clear">Очистить</button>
             <button type="button" class="btn btn-primary btn-sm" id="sb-check" ${picked.length === 0 || checked ? 'disabled' : ''}>Проверить</button>
           </div>
           <div id="sb-feedback" class="small"></div>
-          <button type="button" class="btn btn-outline btn-block hidden" id="sb-next">Следующая фраза →</button>
+          <button type="button" class="btn btn-outline btn-block hidden" id="sb-next">Следующая фраза ${icon('arrowRight', 15)}</button>
         </div>
       `;
 
@@ -856,7 +1512,7 @@ function runSentenceQuiz(stage, state) {
           if (checked) return;
           const tile = currentBank[Number(btn.dataset.addIdx)];
           picked.push(tile);
-          speakChinese(tile.char, { speed: state.speed, pinyinHint: tile.py });
+          triggerSpeakWithFeedback(btn, tile.char, { speed: state.speed, pinyinHint: tile.py, showToast });
           drawStage(currentBank);
         });
       });
@@ -869,26 +1525,28 @@ function runSentenceQuiz(stage, state) {
         });
       });
 
-      stage.querySelector('#sb-clear').addEventListener('click', () => {
+      stage.querySelector('#sb-clear')?.addEventListener('click', () => {
         picked = [];
         checked = false;
         drawStage(currentBank);
       });
 
-      stage.querySelector('#sb-check').addEventListener('click', () => {
+      stage.querySelector('#sb-check')?.addEventListener('click', (e) => {
         if (checked) return;
         checked = true;
         const userStr = picked.map((p) => p.char).join('');
         const targetStr = item.answer.join('');
         const ok = userStr === targetStr;
-        speakChinese(targetStr, { speed: state.speed, pinyinHint: item.py });
+        recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 6 : 2 });
+        refreshChrome?.();
+        triggerSpeakWithFeedback(e.currentTarget, targetStr, { speed: state.speed, pinyinHint: item.py, showToast });
         stage.querySelector('#sb-feedback').innerHTML = ok
-          ? `<strong style="color:var(--jade)">Верно.</strong> ${targetStr} (${item.py})`
-          : `<strong style="color:var(--danger)">Порядок другой.</strong> Правильно: <b>${targetStr}</b> (${item.py})`;
+          ? `<strong style="color:var(--jade)">✓ Верно.</strong> <span lang="zh-Hans">${targetStr}</span> (${item.py})`
+          : `<strong style="color:var(--danger)">✕ Порядок другой.</strong> Правильно: <b lang="zh-Hans">${targetStr}</b> (${item.py})`;
         stage.querySelector('#sb-next').classList.remove('hidden');
       });
 
-      stage.querySelector('#sb-next').addEventListener('click', () => {
+      stage.querySelector('#sb-next')?.addEventListener('click', () => {
         idx += 1;
         picked = [];
         checked = false;
@@ -896,46 +1554,52 @@ function runSentenceQuiz(stage, state) {
       });
     }
 
-    const taggedBank = bank.map((t, i) => ({ ...t, _uid: `${idx}-${i}-${t.char}` }));
-    drawStage(taggedBank);
+    drawStage(bank);
   }
 
   render();
 }
 
-// 6. ТРЕНАЖЁР АУДИРОВАНИЯ
-function runListeningTrainer(stage, state) {
+// --- 6. ТРЕНАЖЁР АУДИРОВАНИЯ ---
+function runListeningTrainer(stage, state, showToast, refreshChrome) {
   const audioPool = buildTopicQuizPool((t, q) => Boolean(q.audio));
   let idx = 0;
   let answered = false;
 
   function render() {
     if (audioPool.length === 0) {
-      stage.innerHTML = '<div class="card">Аудиозадания не найдены.</div>';
+      stage.innerHTML = renderEmptyState({
+        iconName: 'headphones',
+        title: 'Аудиозадания не найдены',
+        description: 'Попробуйте выбрать другой режим практики.'
+      });
       return;
     }
     const q = audioPool[idx % audioPool.length];
 
     stage.innerHTML = `
       <div class="card stack">
-        <strong>Аудирование: определите на слух</strong>
-        <div class="card-soft stack-sm" style="text-align:center">
-          <div class="row" style="justify-content:center">
+        <div class="row-between wrap">
+          <h2 class="card-title">Аудирование: определите на слух</h2>
+          <span class="tag">${escapeHtml(q.topicTitle)}</span>
+        </div>
+        <div class="word-focus-center">
+          <div class="row">
             <button type="button" class="btn btn-primary" id="ls-play">${icon('volume', 15)} Прослушать</button>
             <button type="button" class="btn btn-outline" id="ls-slow">${icon('slow', 15)} 0.7×</button>
           </div>
-          <div class="small muted">${escapeHtml(q.prompt)}</div>
+          <div class="small secondary" style="margin-top:0.35rem">${escapeHtml(q.prompt)}</div>
         </div>
         <div class="stack-sm">
           ${q.options.map((o, oi) => `<button type="button" class="quiz-option" data-ls-opt="${oi}"><span>${escapeHtml(o)}</span></button>`).join('')}
         </div>
         <div id="ls-fb" class="small"></div>
-        <button type="button" class="btn btn-outline btn-block hidden" id="ls-next">Следующее задание →</button>
+        <button type="button" class="btn btn-outline btn-block hidden" id="ls-next">Следующее задание ${icon('arrowRight', 15)}</button>
       </div>
     `;
 
-    stage.querySelector('#ls-play').addEventListener('click', () => speakChinese(q.audio, { speed: state.speed }));
-    stage.querySelector('#ls-slow').addEventListener('click', () => speakChinese(q.audio, { speed: 0.7 }));
+    stage.querySelector('#ls-play')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, q.audio, { speed: state.speed, showToast }));
+    stage.querySelector('#ls-slow')?.addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, q.audio, { speed: 0.7, showToast }));
 
     stage.querySelectorAll('[data-ls-opt]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -943,18 +1607,20 @@ function runListeningTrainer(stage, state) {
         answered = true;
         const chosen = Number(btn.dataset.lsOpt);
         const ok = chosen === q.correctIndex;
+        recordActivity(state, { minutes: 0.5, exercises: 1, xp: ok ? 5 : 1 });
+        refreshChrome?.();
         stage.querySelectorAll('[data-ls-opt]').forEach((b) => {
           b.disabled = true;
           const oi = Number(b.dataset.lsOpt);
           if (oi === q.correctIndex) b.classList.add('correct');
           else if (oi === chosen && !ok) b.classList.add('wrong');
         });
-        stage.querySelector('#ls-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? 'Верно.' : 'Ошибка.'}</strong> ${escapeHtml(q.explain || '')}`;
+        stage.querySelector('#ls-fb').innerHTML = `<strong style="color:${ok ? 'var(--jade)' : 'var(--danger)'}">${ok ? '✓ Верно.' : '✕ Ошибка.'}</strong> ${escapeHtml(q.explain || '')}`;
         stage.querySelector('#ls-next').classList.remove('hidden');
       });
     });
 
-    stage.querySelector('#ls-next').addEventListener('click', () => {
+    stage.querySelector('#ls-next')?.addEventListener('click', () => {
       idx += 1;
       answered = false;
       render();

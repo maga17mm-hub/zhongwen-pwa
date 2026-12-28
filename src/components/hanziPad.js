@@ -1,6 +1,6 @@
 import { HANZI_PRACTICE_LIST } from '../data/curriculum.js';
-import { speakChinese } from '../audio.js';
 import { icon } from '../icons.js';
+import { pluralizeRu, triggerSpeakWithFeedback } from '../ui.js';
 
 let hanziWriterLoadPromise = null;
 
@@ -21,7 +21,7 @@ function ensureHanziWriter() {
 }
 
 // Интерактивная сетка 田字格 (Tianzige) с поддержкой офлайн-рисования + HanziWriter онлайн
-export function createHanziPad(container, { speed = 1.0, onCharacterPracticed } = {}) {
+export function createHanziPad(container, { speed = 1.0, onCharacterPracticed, showToast = null } = {}) {
   let activeIndex = 0;
   let showGhost = true;
   let strokeCount = 0;
@@ -33,7 +33,7 @@ export function createHanziPad(container, { speed = 1.0, onCharacterPracticed } 
       <div class="row wrap" id="hanzi-selector">
         ${HANZI_PRACTICE_LIST.map((item, idx) => `
           <button type="button" class="chip ${idx === 0 ? 'active' : ''}" data-idx="${idx}">
-            <span class="hanzi">${item.char}</span> ${item.py}
+            <span class="hanzi" lang="zh-Hans">${item.char}</span> ${item.py}
           </button>
         `).join('')}
       </div>
@@ -80,11 +80,11 @@ export function createHanziPad(container, { speed = 1.0, onCharacterPracticed } 
     metaEl.innerHTML = `
       <div class="row-between">
         <div>
-          <span class="hanzi-md">${item.char}</span>
-          <strong style="margin-left:8px">${item.py}</strong>
+          <span class="hanzi-md" lang="zh-Hans">${item.char}</span>
+          <strong style="margin-inline-start:0.5rem">${item.py}</strong>
           <span class="muted">— ${item.meaning}</span>
         </div>
-        <span class="tag tag-indigo">${item.strokes} черт(ы)</span>
+        <span class="tag tag-indigo">${item.strokes} ${pluralizeRu(item.strokes, 'черта', 'черты', 'черт')}</span>
       </div>
       <div class="small muted"><strong>Ключ:</strong> ${item.radical}</div>
       <div class="small"><strong>Порядок черт:</strong> ${item.rule}</div>
@@ -156,12 +156,12 @@ export function createHanziPad(container, { speed = 1.0, onCharacterPracticed } 
     clearCanvas();
     renderMeta();
     const item = HANZI_PRACTICE_LIST[activeIndex];
-    speakChinese(item.char, { speed });
+    triggerSpeakWithFeedback(btn, item.char, { speed, pinyinHint: item.py, showToast });
   });
 
-  container.querySelector('#btn-hanzi-speak').addEventListener('click', () => {
+  container.querySelector('#btn-hanzi-speak').addEventListener('click', (e) => {
     const item = HANZI_PRACTICE_LIST[activeIndex];
-    speakChinese(item.char, { speed });
+    triggerSpeakWithFeedback(e.currentTarget, item.char, { speed, pinyinHint: item.py, showToast });
   });
 
   container.querySelector('#btn-hanzi-clear').addEventListener('click', () => {
@@ -198,7 +198,7 @@ export function createHanziPad(container, { speed = 1.0, onCharacterPracticed } 
     } else {
       // Офлайн-подсказка, если CDN недоступен
       switchToDrawMode();
-      speakChinese(item.char, { speed });
+      triggerSpeakWithFeedback(null, item.char, { speed, pinyinHint: item.py, showToast });
       if (onCharacterPracticed) {
         onCharacterPracticed(item, true);
       }

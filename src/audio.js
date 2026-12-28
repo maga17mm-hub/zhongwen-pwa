@@ -1,10 +1,12 @@
-// Живой звуковой движок с нормализацией громкости на Web Audio API:
-// - 124+ слогов и тонов в ./audio/syllabs/*.mp3
-// - 68 базовых слов HSK 1 в ./audio/words/*.mp3
-// - Полная база слов, фраз, примеров, таблиц и диалогов всех 8 блоков в ./audio/phrases/*.mp3
+// Надёжный звуковой движок (Web Audio API с безопасной нормализацией + HTMLAudio fallback + TTS fallback):
+// - 243 слога и тона в audio/syllabs/*.mp3
+// - 68 базовых слов HSK 1 в audio/words/*.mp3
+// - 1819 фраз, примеров, таблиц и диалогов всех 9 блоков в audio/phrases/*.mp3
 
 import { PHRASE_AUDIO_MANIFEST } from './data/audioManifest.js';
 import { EXTRA_SYLLAB_KEYS } from './data/syllabKeys.js';
+
+const AUDIO_BASE_URL = new URL('../audio/', import.meta.url);
 
 const SYLLAB_SET = new Set([
   'bo1', 'po1', 'mo1', 'fo1', 'de1', 'te1', 'ne1', 'le1', 'ge1', 'ke1', 'he1',
@@ -18,6 +20,14 @@ const SYLLAB_SET = new Set([
   'ni2', 'bu2', 'bu4', 'yi2', 'yi4', 'ge4', 'er2', 'na3', 'li3', 'ming2', 'na4', 'de5',
   ...EXTRA_SYLLAB_KEYS
 ]);
+
+// Быстрый индекс по базе слога (например 'ma' -> ['ma1', 'ma2', 'ma3', 'ma4', 'ma5']) для мягкого фолбэка
+const SYLLAB_BY_BASE = new Map();
+for (const key of SYLLAB_SET) {
+  const base = key.replace(/[1-5]$/, '');
+  if (!SYLLAB_BY_BASE.has(base)) SYLLAB_BY_BASE.set(base, []);
+  SYLLAB_BY_BASE.get(base).push(key);
+}
 
 const WORD_SET = new Set([
   '今天', '开水', '工作', '桌子', '明天', '银行', '牛奶', '学校', '孩子',
@@ -57,34 +67,158 @@ const PINYIN_DIACRITIC_MAP = {
   'ǖ': ['v', 1], 'ǘ': ['v', 2], 'ǚ': ['v', 3], 'ǜ': ['v', 4], 'ü': ['v', 0]
 };
 
+// Карта традиционных форм → упрощённых (для примеров вроде 繁體字)
+const TRAD_TO_SIMP = {
+  '體': '体', '繁': '繁', '漢': '汉', '語': '语', '學': '学', '國': '国',
+  '書': '书', '時': '时', '間': '间', '說': '说', '聽': '听', '見': '见',
+  '買': '买', '賣': '卖', '車': '车', '門': '门', '問': '问', '開': '开',
+  '關': '关', '電': '电', '話': '话', '謝': '谢', '對': '对', '沒': '没'
+};
+
+// Короткий пустой WAV для мгновенного разблокирования <audio> и обхода тихого режима iOS
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 let audioCtx = null;
 let masterCompressor = null;
+let sharedHtmlAudio = null;
+let audioUnlocked = false;
 const bufferCache = new Map();
+const pendingDecodes = new Map();
 let activeSources = [];
-let activeHtmlAudio = null;
 let activeTimers = [];
 let playSerial = 0;
+let currentSpeakingState = { playing: false, key: null };
+const stateListeners = new Set();
 
-function getAudioContext() {
+function notifyAudioState(playing, key = null) {
+  currentSpeakingState = { playing, key };
+  stateListeners.forEach((fn) => {
+    try { fn(currentSpeakingState); } catch (_) {}
+  });
+}
+
+export function onAudioStateChange(listener) {
+  stateListeners.add(listener);
+  return () => stateListeners.delete(listener);
+}
+
+export function getAudioState() {
+  return currentSpeakingState;
+}
+
+function configureIosAudioSession() {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.audioSession) {
+      navigator.audioSession.type = 'playback';
+    }
+  } catch (_) {}
+}
+
+function getSharedHtmlAudio() {
+  if (typeof Audio === 'undefined') return null;
+  if (!sharedHtmlAudio) {
+    sharedHtmlAudio = new Audio();
+    sharedHtmlAudio.preload = 'auto';
+    sharedHtmlAudio.playsInline = true;
+    sharedHtmlAudio.setAttribute('playsinline', '');
+  }
+  return sharedHtmlAudio;
+}
+
+function getOrCreateAudioContext() {
+  if (typeof window === 'undefined') return null;
+  if (audioCtx && audioCtx.state === 'closed') {
+    audioCtx = null;
+    masterCompressor = null;
+  }
   if (!audioCtx) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (Ctx) {
+    if (!Ctx) return null;
+    try {
       audioCtx = new Ctx();
       if (typeof audioCtx.createDynamicsCompressor === 'function') {
         masterCompressor = audioCtx.createDynamicsCompressor();
-        masterCompressor.threshold.setValueAtTime(-6, audioCtx.currentTime);
-        masterCompressor.knee.setValueAtTime(10, audioCtx.currentTime);
-        masterCompressor.ratio.setValueAtTime(10, audioCtx.currentTime);
-        masterCompressor.attack.setValueAtTime(0.002, audioCtx.currentTime);
-        masterCompressor.release.setValueAtTime(0.12, audioCtx.currentTime);
+        masterCompressor.threshold.setValueAtTime(-8, audioCtx.currentTime);
+        masterCompressor.knee.setValueAtTime(12, audioCtx.currentTime);
+        masterCompressor.ratio.setValueAtTime(8, audioCtx.currentTime);
+        masterCompressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+        masterCompressor.release.setValueAtTime(0.14, audioCtx.currentTime);
         masterCompressor.connect(audioCtx.destination);
       }
+    } catch (_) {
+      audioCtx = null;
+      masterCompressor = null;
     }
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
   return audioCtx;
+}
+
+// Синхронная разблокировка Web Audio + HTMLAudio внутри пользовательского жеста
+export function unlockAudioSync() {
+  configureIosAudioSession();
+  const ctx = getOrCreateAudioContext();
+  if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
+    try {
+      ctx.resume().catch(() => {});
+    } catch (_) {}
+  }
+
+  if (!audioUnlocked && ctx) {
+    try {
+      const silentBuf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (_) {}
+  }
+
+  if (!audioUnlocked) {
+    const el = getSharedHtmlAudio();
+    if (el && el.paused && !el.src) {
+      try {
+        el.src = SILENT_WAV_DATA_URI;
+        el.volume = 0.01;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            el.pause();
+            el.currentTime = 0;
+            el.volume = 1.0;
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+    audioUnlocked = true;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const firstGestureUnlock = () => {
+    unlockAudioSync();
+    if (audioCtx && audioCtx.state === 'running') {
+      window.removeEventListener('pointerdown', firstGestureUnlock, true);
+      window.removeEventListener('touchstart', firstGestureUnlock, true);
+      window.removeEventListener('keydown', firstGestureUnlock, true);
+    }
+  };
+  window.addEventListener('pointerdown', firstGestureUnlock, { capture: true, passive: true });
+  window.addEventListener('touchstart', firstGestureUnlock, { capture: true, passive: true });
+  window.addEventListener('keydown', firstGestureUnlock, { capture: true, passive: true });
+}
+
+async function ensureRunningAudioContext() {
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) return null;
+  if (ctx.state === 'running') return ctx;
+  try {
+    await Promise.race([
+      ctx.resume(),
+      new Promise((resolve) => setTimeout(resolve, 260))
+    ]);
+  } catch (_) {}
+  return ctx.state === 'running' ? ctx : null;
 }
 
 export function stopAllAudio() {
@@ -92,18 +226,26 @@ export function stopAllAudio() {
   activeTimers.forEach((id) => clearTimeout(id));
   activeTimers = [];
   activeSources.forEach((src) => {
-    try { src.stop(); } catch (_) {}
+    try { src.onended = null; src.stop(); } catch (_) {}
   });
   activeSources = [];
-  if (activeHtmlAudio) {
+  if (sharedHtmlAudio) {
     try {
-      activeHtmlAudio.pause();
-      activeHtmlAudio.currentTime = 0;
+      sharedHtmlAudio.onended = null;
+      sharedHtmlAudio.onerror = null;
+      sharedHtmlAudio.pause();
+      sharedHtmlAudio.currentTime = 0;
     } catch (_) {}
-    activeHtmlAudio = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    try { window.speechSynthesis.cancel(); } catch (_) {}
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (_) {}
+  }
+  if (currentSpeakingState.playing) {
+    notifyAudioState(false, null);
   }
 }
 
@@ -112,6 +254,7 @@ export function findChineseVoice() {
   const voices = window.speechSynthesis.getVoices() || [];
   return (
     voices.find((v) => /^zh[-_]CN/i.test(v.lang)) ||
+    voices.find((v) => /^zh[-_]Hans/i.test(v.lang)) ||
     voices.find((v) => /^zh/i.test(v.lang)) ||
     null
   );
@@ -134,11 +277,11 @@ export function getToneContourPoints(tone) {
   }
 }
 
-function normalizePinyinToKey(py) {
+function normalizePinyinToKey(py, { allowToneFallback = false } = {}) {
   if (!py) return null;
   let tone = 0;
   let plain = '';
-  for (const ch of py.trim().toLowerCase()) {
+  for (const ch of String(py).trim().toLowerCase()) {
     if (PINYIN_DIACRITIC_MAP[ch]) {
       const [base, t] = PINYIN_DIACRITIC_MAP[ch];
       plain += base;
@@ -148,22 +291,28 @@ function normalizePinyinToKey(py) {
     }
   }
   if (!plain) return null;
-  if (/[1-5]$/.test(plain)) return plain;
+  if (/[1-5]$/.test(plain)) {
+    if (SYLLAB_SET.has(plain)) return plain;
+    const base = plain.slice(0, -1);
+    if (allowToneFallback && SYLLAB_BY_BASE.has(base)) return SYLLAB_BY_BASE.get(base)[0];
+    return null;
+  }
   const cand = `${plain}${tone || 5}`;
   if (SYLLAB_SET.has(cand)) return cand;
   if (tone === 0 && SYLLAB_SET.has(`${plain}1`)) return `${plain}1`;
+  if (allowToneFallback && SYLLAB_BY_BASE.has(plain)) return SYLLAB_BY_BASE.get(plain)[0];
   return null;
 }
 
 function keyToUrl(key) {
   if (key.startsWith('syll:')) {
-    return `./audio/syllabs/${encodeURIComponent(key.slice(5))}.mp3`;
+    return new URL(`syllabs/${encodeURIComponent(key.slice(5))}.mp3`, AUDIO_BASE_URL).href;
   }
   if (key.startsWith('word:')) {
-    return `./audio/words/${encodeURIComponent(key.slice(5))}.mp3`;
+    return new URL(`words/${encodeURIComponent(key.slice(5))}.mp3`, AUDIO_BASE_URL).href;
   }
   if (key.startsWith('phrase:')) {
-    return `./audio/phrases/${encodeURIComponent(key.slice(7))}.mp3`;
+    return new URL(`phrases/${encodeURIComponent(key.slice(7))}.mp3`, AUDIO_BASE_URL).href;
   }
   return null;
 }
@@ -175,7 +324,42 @@ function lookupCleanCjkKey(clean) {
   const lower = clean.toLowerCase();
   if (PHRASE_AUDIO_MANIFEST[lower]) return [`phrase:${PHRASE_AUDIO_MANIFEST[lower]}`];
   if (PHRASE_MAP[clean]) return [...PHRASE_MAP[clean]];
+  const simp = [...clean].map((c) => TRAD_TO_SIMP[c] || c).join('');
+  if (simp !== clean) {
+    if (WORD_SET.has(simp)) return [`word:${simp}`];
+    if (PHRASE_AUDIO_MANIFEST[simp]) return [`phrase:${PHRASE_AUDIO_MANIFEST[simp]}`];
+    if (PHRASE_MAP[simp]) return [...PHRASE_MAP[simp]];
+  }
   return null;
+}
+
+function decomposeCjkGreedy(clean) {
+  const seq = [];
+  let i = 0;
+  let matchedChars = 0;
+  while (i < clean.length) {
+    let matched = false;
+    const maxLen = Math.min(8, clean.length - i);
+    for (let len = maxLen; len >= 1; len--) {
+      const chunk = clean.slice(i, i + len);
+      const hit = lookupCleanCjkKey(chunk);
+      if (hit) {
+        seq.push(...hit);
+        i += len;
+        matchedChars += len;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      i += 1;
+    }
+  }
+  // Принимаем разбиение, только если удалось покрыть почти всю фразу
+  if (clean.length > 0 && matchedChars / clean.length >= 0.75) {
+    return seq;
+  }
+  return [];
 }
 
 function resolveSegment(seg) {
@@ -195,7 +379,7 @@ function resolveSegment(seg) {
   const direct = lookupCleanCjkKey(stripped);
   if (direct) return direct;
 
-  const clean = stripped.replace(/[！!？?。.,，、：；“”"'（）()—…·\/\s\-—]/g, '');
+  const clean = stripped.replace(/[！!？?。.,，、：；“”"'（）()—–…·\/\s\-]/g, '');
   const exactClean = lookupCleanCjkKey(clean);
   if (exactClean) return exactClean;
 
@@ -203,178 +387,304 @@ function resolveSegment(seg) {
     return resolvePinyinPhraseTokens(stripped);
   }
 
-  const seq = [];
-  let i = 0;
-  while (i < clean.length) {
-    let matched = false;
-    for (let len = 4; len >= 1; len--) {
-      if (i + len > clean.length) continue;
-      const chunk = clean.slice(i, i + len);
-      const hit = lookupCleanCjkKey(chunk);
-      if (hit) {
-        seq.push(...hit);
-        i += len;
-        matched = true;
+  // Пробуем разбить длинную фразу на предложения/клаузы по знакам препинания
+  const clauses = stripped.split(/[。！？；!?;，,]+/).map((s) => s.trim()).filter(Boolean);
+  if (clauses.length > 1) {
+    const clauseSeq = [];
+    let allMatched = true;
+    for (let ci = 0; ci < clauses.length; ci++) {
+      const cClean = clauses[ci].replace(/[！!？?。.,，、：；“”"'（）()—–…·\/\s\-]/g, '');
+      const hit = lookupCleanCjkKey(cClean) || decomposeCjkGreedy(cClean);
+      if (!hit || hit.length === 0) {
+        allMatched = false;
         break;
       }
+      if (ci > 0) clauseSeq.push('pause:180');
+      clauseSeq.push(...hit);
     }
-    if (!matched) {
-      return [];
-    }
+    if (allMatched && clauseSeq.length > 0) return clauseSeq;
   }
-  return seq;
+
+  return decomposeCjkGreedy(clean);
 }
 
-function resolveTokens(input) {
+export function resolveTokens(input) {
   if (!input) return [];
   const raw = String(input).trim();
   if (raw.startsWith('syll:') || raw.startsWith('word:') || raw.startsWith('phrase:')) {
     return [raw];
   }
 
-  const parts = raw.split(/\s*(?:\/|\bvs\b|\+|→|=)\s*/).filter(Boolean);
+  // Сначала проверяем точное совпадение целиком (до разбиения)
+  const strippedWhole = raw.replace(/\([^)]*\)/g, '').replace(/（[^）]*）/g, '').trim();
+  const cleanWhole = strippedWhole.replace(/[！!？?。.,，、：；“”"'（）()—–…·\/\s\-]/g, '');
+  const exactWhole = lookupCleanCjkKey(strippedWhole) || lookupCleanCjkKey(cleanWhole);
+  if (exactWhole) return exactWhole;
+
+  // Разделяем диалоговые пары и альтернативы (/, —, –, vs, +, →, =)
+  const parts = raw.split(/\s*(?:\/|\bvs\b|\+|→|=|—|–|\|)\s*/).filter(Boolean);
   if (parts.length > 1) {
     const all = [];
     for (let idx = 0; idx < parts.length; idx++) {
       const sub = resolveSegment(parts[idx]);
-      if (sub.length === 0) return [];
-      if (idx > 0) all.push('pause:260');
-      all.push(...sub);
+      if (sub.length > 0) {
+        if (all.length > 0) all.push('pause:240');
+        all.push(...sub);
+      }
     }
-    return all;
+    if (all.length > 0) return all;
   }
 
   return resolveSegment(raw);
 }
 
-function resolvePinyinPhraseTokens(pyStr) {
+function resolvePinyinPhraseTokens(pyStr, allowToneFallback = false) {
   if (!pyStr) return [];
   const parts = String(pyStr)
     .trim()
-    .split(/[\s—·,，.。!！?？:：;；"'()（）\/]+/)
+    .split(/[\s—–·,，.。!！?？:：;；"'()（）\/\-]+/)
     .filter(Boolean);
-  if (parts.length === 0 || parts.length > 8) return [];
+  if (parts.length === 0 || parts.length > 40) return [];
   const keys = [];
   for (const part of parts) {
-    const key = normalizePinyinToKey(part);
+    const key = normalizePinyinToKey(part, { allowToneFallback });
     if (!key || !SYLLAB_SET.has(key)) return [];
     keys.push(`syll:${key}`);
   }
   return keys;
 }
 
-async function loadBuffer(url) {
+async function loadBuffer(url, ctx) {
   if (bufferCache.has(url)) return bufferCache.get(url);
-  const ctx = getAudioContext();
-  if (!ctx) return null;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const arr = await res.arrayBuffer();
-    const decoded = await ctx.decodeAudioData(arr);
-    bufferCache.set(url, decoded);
-    return decoded;
-  } catch (_) {
-    return null;
-  }
+  if (pendingDecodes.has(url)) return pendingDecodes.get(url);
+
+  const job = (async () => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      if (!arr || arr.byteLength < 64) return null;
+      const decoded = await ctx.decodeAudioData(arr);
+      bufferCache.set(url, decoded);
+      return decoded;
+    } catch (_) {
+      return null;
+    } finally {
+      pendingDecodes.delete(url);
+    }
+  })();
+
+  pendingDecodes.set(url, job);
+  return job;
 }
 
-// Вычисление границ речи и автоматическое выравнивание громкости (чтобы тихие записи звучали громко и чётко)
-function analyzeAudioBuffer(buffer, threshold = 0.012) {
+// Безопасный анализ тишины и нормализация громкости — никогда не обрезает тихую запись в пустоту
+function analyzeAudioBuffer(buffer) {
   const data = buffer.getChannelData(0);
   const sr = buffer.sampleRate;
-  let start = 0;
-  let end = data.length - 1;
-  while (start < data.length && Math.abs(data[start]) < threshold) start++;
-  while (end > start && Math.abs(data[end]) < threshold) end--;
+  const totalLen = data.length;
 
-  start = Math.max(0, start - Math.floor(sr * 0.015));
-  end = Math.min(data.length, end + Math.floor(sr * 0.04));
-
-  let sumSq = 0;
   let peak = 0;
-  const count = Math.max(1, end - start);
-  for (let i = start; i < end; i++) {
+  for (let i = 0; i < totalLen; i++) {
     const v = Math.abs(data[i]);
-    sumSq += v * v;
     if (v > peak) peak = v;
   }
+
+  let start = 0;
+  let end = totalLen - 1;
+
+  if (peak >= 0.002) {
+    const threshold = Math.min(0.01, peak * 0.06);
+    while (start < totalLen && Math.abs(data[start]) < threshold) start++;
+    while (end > start && Math.abs(data[end]) < threshold) end--;
+    start = Math.max(0, start - Math.floor(sr * 0.02));
+    end = Math.min(totalLen, end + Math.floor(sr * 0.05));
+  }
+
+  if (end - start < Math.floor(sr * 0.08)) {
+    start = 0;
+    end = totalLen;
+  }
+
+  let sumSq = 0;
+  const count = Math.max(1, end - start);
+  for (let i = start; i < end; i++) {
+    const v = data[i];
+    sumSq += v * v;
+  }
   const rms = Math.sqrt(sumSq / count);
-  // Поднимаем тихие слоговые/словарные записи до единого яркого уровня -13 dBFS (rms ~0.22),
-  // ограничивая итоговое усиление диапазоном 0.95x..5.5x через мастер-компрессор
   const targetRms = 0.22;
   const gain = rms > 0.002
-    ? Math.min(5.5, Math.max(0.95, targetRms / rms))
+    ? Math.min(4.8, Math.max(1.0, targetRms / rms))
     : 1.8;
 
-  const duration = Math.max(0.1, (end - start) / sr);
-  return { offset: start / sr, duration, gain };
+  const offset = Math.max(0, Math.min(start / sr, Math.max(0, buffer.duration - 0.05)));
+  const maxDur = Math.max(0.05, buffer.duration - offset);
+  const duration = Math.max(0.08, Math.min((end - start) / sr, maxDur));
+  return { offset, duration, gain };
 }
 
 async function playSequenceWebAudio(keys, speed, mySerial) {
-  const ctx = getAudioContext();
-  if (!ctx) return false;
+  const ctx = await ensureRunningAudioContext();
+  if (!ctx || ctx.state !== 'running') return false;
+  if (mySerial !== playSerial) return true;
 
   const uniqueUrls = [...new Set(keys.filter((k) => !k.startsWith('pause:')).map(keyToUrl))];
-  if (uniqueUrls.some((u) => !u)) return false;
+  if (uniqueUrls.length === 0 || uniqueUrls.some((u) => !u)) return false;
 
-  const loaded = await Promise.all(uniqueUrls.map((u) => loadBuffer(u).then((b) => [u, b])));
+  const loaded = await Promise.all(uniqueUrls.map((u) => loadBuffer(u, ctx).then((b) => [u, b])));
   if (mySerial !== playSerial) return true;
 
   const bufMap = new Map(loaded);
   if ([...bufMap.values()].some((b) => !b)) return false;
 
+  // Повторно проверяем, что контекст остался в состоянии running после async fetch
+  if (ctx.state !== 'running') {
+    const resumed = await ensureRunningAudioContext();
+    if (!resumed || resumed.state !== 'running') return false;
+  }
+
   const rate = speed < 0.9 ? 0.74 : 1.0;
-  let cursor = ctx.currentTime + 0.02;
+  let cursor = ctx.currentTime + 0.015;
   const dest = masterCompressor || ctx.destination;
+  let lastSource = null;
 
-  keys.forEach((k) => {
-    if (k.startsWith('pause:')) {
-      cursor += (Number(k.slice(6)) || 260) / 1000;
-      return;
+  try {
+    keys.forEach((k) => {
+      if (k.startsWith('pause:')) {
+        cursor += (Number(k.slice(6)) || 220) / 1000;
+        return;
+      }
+      const buf = bufMap.get(keyToUrl(k));
+      const { offset, duration, gain } = analyzeAudioBuffer(buf);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+
+      const gainNode = ctx.createGain();
+      const playDur = duration / rate;
+      gainNode.gain.setValueAtTime(0.001, cursor);
+      gainNode.gain.linearRampToValueAtTime(gain, cursor + Math.min(0.008, playDur * 0.2));
+      gainNode.gain.setValueAtTime(gain, Math.max(cursor + 0.01, cursor + playDur - 0.01));
+      gainNode.gain.linearRampToValueAtTime(0.001, cursor + playDur);
+
+      src.connect(gainNode);
+      gainNode.connect(dest);
+      src.start(cursor, offset, duration);
+      activeSources.push(src);
+      lastSource = src;
+      cursor += playDur + 0.045;
+    });
+
+    if (lastSource) {
+      lastSource.onended = () => {
+        if (mySerial === playSerial) {
+          notifyAudioState(false, null);
+        }
+      };
     }
-    const buf = bufMap.get(keyToUrl(k));
-    const { offset, duration, gain } = analyzeAudioBuffer(buf);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = rate;
-
-    const gainNode = ctx.createGain();
-    gainNode.gain.setValueAtTime(gain, cursor);
-
-    src.connect(gainNode);
-    gainNode.connect(dest);
-    src.start(cursor, offset, duration);
-    activeSources.push(src);
-    cursor += (duration / rate) + 0.04;
-  });
-
-  return true;
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 function playSequenceHtmlAudio(keys, speed, mySerial) {
+  const audio = getSharedHtmlAudio();
+  if (!audio) return Promise.resolve(false);
+
   const rate = speed < 0.9 ? 0.74 : 1.0;
   let idx = 0;
 
-  const next = () => {
-    if (mySerial !== playSerial || idx >= keys.length) return;
-    const k = keys[idx++];
-    if (k.startsWith('pause:')) {
-      const tid = setTimeout(next, Number(k.slice(6)) || 260);
-      activeTimers.push(tid);
-      return;
-    }
-    const url = keyToUrl(k);
-    if (!url) return next();
-    const audio = new Audio(url);
-    audio.volume = 1.0;
-    audio.playbackRate = rate;
-    activeHtmlAudio = audio;
-    audio.onended = () => next();
-    audio.onerror = () => next();
-    audio.play().catch(() => {});
-  };
-  next();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (!settled) {
+        settled = true;
+        resolve(ok);
+      }
+    };
+
+    const next = () => {
+      if (mySerial !== playSerial) {
+        finish(true);
+        return;
+      }
+      if (idx >= keys.length) {
+        if (mySerial === playSerial) notifyAudioState(false, null);
+        finish(true);
+        return;
+      }
+      const k = keys[idx++];
+      if (k.startsWith('pause:')) {
+        const tid = setTimeout(next, Number(k.slice(6)) || 220);
+        activeTimers.push(tid);
+        return;
+      }
+      const url = keyToUrl(k);
+      if (!url) {
+        next();
+        return;
+      }
+
+      audio.onended = () => next();
+      audio.onerror = () => {
+        if (!settled) finish(false);
+        else next();
+      };
+      audio.src = url;
+      audio.volume = 1.0;
+      audio.playbackRate = rate;
+      audio.currentTime = 0;
+
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => finish(true)).catch(() => {
+          if (mySerial === playSerial) notifyAudioState(false, null);
+          finish(false);
+        });
+      } else {
+        finish(true);
+      }
+    };
+
+    next();
+  });
+}
+
+function speakWithTts(text, speed, mySerial) {
+  const zhVoice = findChineseVoice();
+  if (!zhVoice || !text || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    const startSpeak = () => {
+      if (mySerial !== playSerial) {
+        resolve(true);
+        return;
+      }
+      try {
+        const utter = new SpeechSynthesisUtterance(String(text));
+        utter.voice = zhVoice;
+        utter.lang = zhVoice.lang || 'zh-CN';
+        utter.volume = 1.0;
+        utter.rate = speed < 0.9 ? 0.68 : 0.95;
+        utter.onend = () => {
+          if (mySerial === playSerial) notifyAudioState(false, null);
+        };
+        utter.onerror = () => {
+          if (mySerial === playSerial) notifyAudioState(false, null);
+        };
+        window.speechSynthesis.speak(utter);
+        resolve(true);
+      } catch (_) {
+        resolve(false);
+      }
+    };
+    // Задержка 45ms устраняет баг Chromium, когда speak() сразу после cancel() проглатывается
+    const tid = setTimeout(startSpeak, 45);
+    activeTimers.push(tid);
+  });
 }
 
 export async function playSyllable(syllKey, speed = 1.0) {
@@ -382,42 +692,46 @@ export async function playSyllable(syllKey, speed = 1.0) {
 }
 
 export async function speakChinese(textOrKey, { speed = 1.0, pinyinHint = null } = {}) {
+  unlockAudioSync();
   stopAllAudio();
   const mySerial = playSerial;
+  const labelKey = String(textOrKey || pinyinHint || '');
+  notifyAudioState(true, labelKey);
 
-  const tokens = resolveTokens(textOrKey);
+  let tokens = resolveTokens(textOrKey);
+
+  // Если китайская фраза не нашлась целиком, пробуем через pinyinHint (в т.ч. с мягким тоном)
+  if (tokens.length === 0 && pinyinHint) {
+    tokens = resolveTokens(pinyinHint);
+    if (tokens.length === 0) tokens = resolvePinyinPhraseTokens(pinyinHint, false);
+    if (tokens.length === 0) tokens = resolvePinyinPhraseTokens(pinyinHint, true);
+  }
+
   if (tokens.length > 0) {
-    const ok = await playSequenceWebAudio(tokens, speed, mySerial);
-    if (!ok && mySerial === playSerial) {
-      playSequenceHtmlAudio(tokens, speed, mySerial);
+    const okWeb = await playSequenceWebAudio(tokens, speed, mySerial);
+    if (okWeb) {
+      return { ok: true, mode: 'native-mp3-webaudio', count: tokens.length };
     }
-    return { mode: 'native-mp3', count: tokens.length };
-  }
-
-  const zhVoice = findChineseVoice();
-  if (zhVoice && textOrKey) {
-    try {
-      const utter = new SpeechSynthesisUtterance(String(textOrKey));
-      utter.voice = zhVoice;
-      utter.lang = zhVoice.lang || 'zh-CN';
-      utter.volume = 1.0;
-      utter.rate = speed < 0.9 ? 0.68 : 0.95;
-      window.speechSynthesis.speak(utter);
-      return { mode: 'tts', voice: zhVoice.name };
-    } catch (_) {}
-  }
-
-  if (pinyinHint) {
-    let pyTokens = resolveTokens(pinyinHint);
-    if (pyTokens.length === 0) pyTokens = resolvePinyinPhraseTokens(pinyinHint);
-    if (pyTokens.length > 0) {
-      const ok = await playSequenceWebAudio(pyTokens, speed, mySerial);
-      if (!ok && mySerial === playSerial) {
-        playSequenceHtmlAudio(pyTokens, speed, mySerial);
-      }
-      return { mode: 'native-mp3', count: pyTokens.length };
+    if (mySerial !== playSerial) {
+      return { ok: true, mode: 'superseded' };
+    }
+    const okHtml = await playSequenceHtmlAudio(tokens, speed, mySerial);
+    if (okHtml) {
+      return { ok: true, mode: 'native-mp3-html', count: tokens.length };
     }
   }
 
-  return { mode: 'unavailable' };
+  // Запасной путь через системный TTS
+  const okTts = await speakWithTts(textOrKey, speed, mySerial);
+  if (okTts) {
+    return { ok: true, mode: 'tts' };
+  }
+
+  if (mySerial === playSerial) notifyAudioState(false, null);
+  return { ok: false, mode: 'unavailable' };
+}
+
+// Диагностическая проверка звука для экрана настроек/профиля
+export async function testAudioPlayback(speed = 1.0) {
+  return speakChinese('你好', { speed, pinyinHint: 'nǐ hǎo' });
 }

@@ -1,311 +1,314 @@
-import { loadState, saveState } from './storage.js';
-import { BLOCKS, getTopicById } from './data/curriculum.js';
-import { renderPathView } from './components/lessonView.js';
-import { renderQuizView } from './components/quizView.js';
-import { renderProfileView } from './components/profileView.js';
-import { icon } from './icons.js';
+// Главный контроллер SPA-маршрутизации, состояния, темы, PWA-обновлений и фокус-режимов 汉路 Hanlu
 
-const APP_VERSION = '4.0';
+import {
+  loadState,
+  saveState,
+  getCourseProgress,
+  getSrsSummary,
+  getEffectiveStreak
+} from './storage.js';
+import { getTopicById } from './data/curriculum.js';
+import { stopAllAudio } from './audio.js';
+import { initModalRoot } from './ui.js';
+import { renderOnboardingView } from './components/onboardingView.js';
+import { renderHomeView } from './components/homeView.js';
+import { renderLearnView } from './components/learnView.js';
+import { renderLessonPlayer } from './components/lessonView.js';
+import { renderQuizView } from './components/quizView.js';
+import { renderDictionaryView } from './components/dictionaryView.js';
+import { renderProfileView } from './components/profileView.js';
+
+const APP_VERSION = '5.0';
 const SITE_URL = 'https://maga17mm-hub.github.io/zhongwen-pwa/';
 
 let state = loadState();
-let currentTab = 'path';
-let activeBlockId = state.lastBlockId || 'block-0';
+let currentTab = 'home'; // 'home' | 'learn' | 'practice' | 'dictionary' | 'profile'
+let mode = state.onboardingCompleted ? 'tabs' : 'onboarding'; // 'onboarding' | 'tabs' | 'lesson' | 'block-test'
 let activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b0-t1';
 let activeBlockTestId = null;
 let activeQuizMode = null;
+let expandedLearnBlockId = null;
 let deferredInstallPrompt = null;
-let expandedDrawerBlockId = null;
 
-const topBarEl = document.querySelector('.top-bar');
+const layoutEl = document.getElementById('app-layout');
 const mainEl = document.getElementById('main-content');
 const speedBtn = document.getElementById('btn-speed-toggle');
+const speedSidebarBtn = document.getElementById('btn-speed-sidebar');
 const speedBadge = document.getElementById('speed-badge');
+const speedBadgeSidebar = document.getElementById('speed-badge-sidebar');
+const sidebarCoursePct = document.getElementById('sidebar-course-pct');
+const sidebarReviewBadge = document.getElementById('sidebar-review-badge');
+const mobileReviewBadge = document.getElementById('mobile-review-badge');
+const sidebarStreakText = document.getElementById('sidebar-streak-text');
 const installBanner = document.getElementById('install-banner');
 const installBtn = document.getElementById('btn-install-pwa');
 const installCloseBtn = document.getElementById('btn-dismiss-install');
+const offlineBanner = document.getElementById('offline-banner');
+const offlineIndicator = document.getElementById('offline-indicator');
 const toastContainer = document.getElementById('toast-container');
 
-const drawerBtn = document.getElementById('btn-nav-drawer');
-const drawerCloseBtn = document.getElementById('btn-close-drawer');
-const drawerBackdrop = document.getElementById('drawer-backdrop');
-const drawerEl = document.getElementById('blocks-drawer');
-const drawerTreeEl = document.getElementById('drawer-tree');
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+initModalRoot(document.getElementById('app-modal'));
 
 function showToast(text) {
+  if (!toastContainer) return;
   const el = document.createElement('div');
   el.className = 'toast';
   el.textContent = text;
   toastContainer.appendChild(el);
-  setTimeout(() => el.remove(), 2500);
+  setTimeout(() => el.remove(), 2600);
+}
+
+// Тема оформления с поддержкой system media listener
+const darkMql = typeof window !== 'undefined' && window.matchMedia
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+
+function applyTheme(themePref) {
+  const pref = themePref || state.theme || 'light';
+  const resolved = pref === 'system'
+    ? (darkMql?.matches ? 'dark' : 'light')
+    : pref;
+  document.documentElement.dataset.theme = resolved;
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', resolved === 'dark' ? '#141312' : '#FAF8F5');
+  }
+}
+
+if (darkMql && typeof darkMql.addEventListener === 'function') {
+  darkMql.addEventListener('change', () => {
+    if (state.theme === 'system') applyTheme('system');
+  });
+}
+
+function updateDocumentTitle() {
+  if (mode === 'onboarding') {
+    document.title = 'Настройка обучения · 汉路';
+    return;
+  }
+  if (mode === 'lesson') {
+    const t = getTopicById(activeLessonId);
+    document.title = t ? `Урок ${t.number}: ${t.title} · 汉路` : 'Урок · 汉路';
+    return;
+  }
+  if (mode === 'block-test') {
+    document.title = 'Итоговая проверка модуля · 汉路';
+    return;
+  }
+  const map = {
+    home: 'Главная · 汉路 Китайский с нуля',
+    learn: 'Обучение · 汉路 Китайский с нуля',
+    practice: 'Практика · 汉路 Китайский с нуля',
+    dictionary: 'Словарь · 汉路 Китайский с нуля',
+    profile: 'Профиль · 汉路 Китайский с нуля'
+  };
+  document.title = map[currentTab] || '汉路 · Китайский с нуля';
 }
 
 function refreshChrome() {
-  if (speedBadge) {
-    speedBadge.textContent = `${state.speed < 0.9 ? '0.7×' : '1.0×'}`;
+  const speedText = state.speed < 0.9 ? '0.7×' : '1.0×';
+  if (speedBadge) speedBadge.textContent = speedText;
+  if (speedBadgeSidebar) speedBadgeSidebar.textContent = speedText;
+
+  const course = getCourseProgress(state);
+  const srs = getSrsSummary(state);
+  const streak = getEffectiveStreak(state);
+
+  if (sidebarCoursePct) sidebarCoursePct.textContent = `${course.percent}%`;
+  if (sidebarStreakText) sidebarStreakText.textContent = `Серия: ${streak} дн.`;
+
+  [sidebarReviewBadge, mobileReviewBadge].forEach((badge) => {
+    if (!badge) return;
+    if (srs.due > 0) {
+      badge.textContent = srs.due > 99 ? '99+' : String(srs.due);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  });
+
+  // Синхронизация активных кнопок мобильной и десктопной навигации
+  document.querySelectorAll('[data-tab]').forEach((btn) => {
+    const isActive = mode === 'tabs' && btn.dataset.tab === currentTab;
+    btn.classList.toggle('active', isActive);
+    if (isActive) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
+
+  if (layoutEl) {
+    layoutEl.classList.toggle('is-onboarding', mode === 'onboarding');
+    layoutEl.classList.toggle('is-focus-mode', mode === 'lesson' || mode === 'block-test');
   }
+
+  updateDocumentTitle();
 }
 
-// Умное появление верхней шапки при малейшем скролле вверх
-let lastScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
-let upScrollAccum = 0;
-
-if (typeof window !== 'undefined' && topBarEl) {
-  window.addEventListener('scroll', () => {
-    const currY = Math.max(0, window.scrollY || window.pageYOffset || 0);
-    const dy = currY - lastScrollY;
-    lastScrollY = currY;
-
-    if (drawerEl?.classList.contains('open') || currY <= 48) {
-      topBarEl.classList.remove('top-bar-hidden');
-      upScrollAccum = 0;
-      return;
-    }
-
-    if (dy > 8 && currY > 74) {
-      topBarEl.classList.add('top-bar-hidden');
-      upScrollAccum = 0;
-    } else if (dy < 0) {
-      upScrollAccum += -dy;
-      if (upScrollAccum >= 4 || dy <= -4) {
-        topBarEl.classList.remove('top-bar-hidden');
-      }
-    }
-  }, { passive: true });
+function toggleSpeed() {
+  state.speed = state.speed < 0.9 ? 1.0 : 0.7;
+  saveState(state);
+  refreshChrome();
+  showToast(state.speed < 0.9 ? 'Скорость озвучки: медленно (0.7×)' : 'Скорость озвучки: обычная (1.0×)');
 }
-
-function renderDrawerTree() {
-  if (!drawerTreeEl) return;
-
-  drawerTreeEl.innerHTML = `
-    <div class="stack-sm">
-      ${BLOCKS.map((block) => {
-        const isExpanded = expandedDrawerBlockId === block.id;
-        return `
-          <div class="drawer-block-item ${isExpanded ? 'expanded' : ''}">
-            <button type="button" class="drawer-block-trigger" data-drawer-block="${block.id}" aria-expanded="${isExpanded ? 'true' : 'false'}">
-              <div class="drawer-block-meta">
-                <span class="drawer-block-kicker">Блок ${block.number}${block.number === 0 ? ' · Старт' : ''}</span>
-                <strong class="drawer-block-title">${escapeHtml(block.title)}</strong>
-              </div>
-              <span class="drawer-chevron">${icon('chevronDown', 16)}</span>
-            </button>
-
-            <div class="drawer-sublist">
-              ${block.sections.map((section) => {
-                const secTopics = section.topicIds.map((tid) => getTopicById(tid)).filter(Boolean);
-                return `
-                  <div class="drawer-section-label">${escapeHtml(section.title)}</div>
-                  ${secTopics.map((topic) => {
-                    const isActive = activeLessonId === topic.id && currentTab === 'path' && !activeBlockTestId;
-                    return `
-                      <button type="button" class="drawer-topic-btn ${isActive ? 'active' : ''}" data-drawer-topic="${topic.id}">
-                        <span><b>${escapeHtml(topic.number)}</b> ${escapeHtml(topic.title)}</span>
-                      </button>
-                    `;
-                  }).join('')}
-                `;
-              }).join('')}
-              <button type="button" class="btn btn-outline btn-sm" style="margin-top:6px" data-drawer-final="${block.id}">
-                Итоговая проверка блока ${block.number}
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-
-    <div class="stack-sm" style="margin-top:8px; padding-top:10px; border-top:1px solid var(--border)">
-      <div class="grid-2">
-        <button type="button" class="btn btn-outline btn-sm" id="drawer-go-quiz">${icon('target', 14)} Тренажёры</button>
-        <button type="button" class="btn btn-outline btn-sm" id="drawer-go-settings">${icon('sliders', 14)} Настройки</button>
-      </div>
-    </div>
-  `;
-
-  drawerTreeEl.querySelectorAll('[data-drawer-block]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const bid = btn.dataset.drawerBlock;
-      expandedDrawerBlockId = expandedDrawerBlockId === bid ? null : bid;
-      renderDrawerTree();
-    });
-  });
-
-  drawerTreeEl.querySelectorAll('[data-drawer-topic]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const tid = btn.dataset.drawerTopic;
-      closeDrawer();
-      openTopicFromAnywhere(tid);
-    });
-  });
-
-  drawerTreeEl.querySelectorAll('[data-drawer-final]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const bid = btn.dataset.drawerFinal;
-      closeDrawer();
-      currentTab = 'path';
-      document.querySelectorAll('.nav-item').forEach((nb) => {
-        nb.classList.toggle('active', nb.dataset.tab === 'path');
-      });
-      setActiveBlockTest(bid);
-    });
-  });
-
-  drawerTreeEl.querySelector('#drawer-go-quiz').addEventListener('click', () => {
-    closeDrawer();
-    setTab('quiz');
-  });
-
-  drawerTreeEl.querySelector('#drawer-go-settings').addEventListener('click', () => {
-    closeDrawer();
-    setTab('profile');
-  });
-}
-
-function openDrawer() {
-  if (!drawerEl || !drawerBackdrop) return;
-  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
-  renderDrawerTree();
-  drawerBackdrop.classList.add('open');
-  drawerEl.classList.add('open');
-  drawerBackdrop.setAttribute('aria-hidden', 'false');
-  drawerEl.setAttribute('aria-hidden', 'false');
-  if (drawerBtn) drawerBtn.setAttribute('aria-expanded', 'true');
-}
-
-function closeDrawer() {
-  if (!drawerEl || !drawerBackdrop) return;
-  drawerBackdrop.classList.remove('open');
-  drawerEl.classList.remove('open');
-  drawerBackdrop.setAttribute('aria-hidden', 'true');
-  drawerEl.setAttribute('aria-hidden', 'true');
-  if (drawerBtn) drawerBtn.setAttribute('aria-expanded', 'false');
-}
-
-if (drawerBtn) drawerBtn.addEventListener('click', () => {
-  if (drawerEl?.classList.contains('open')) closeDrawer();
-  else openDrawer();
-});
-if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', closeDrawer);
-if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeDrawer);
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && drawerEl?.classList.contains('open')) closeDrawer();
-});
 
 function setTab(tab) {
-  const sameTab = currentTab === tab;
+  stopAllAudio();
+  const sameTab = mode === 'tabs' && currentTab === tab;
+  mode = 'tabs';
   currentTab = tab;
-  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
-  if (tab === 'path') {
-    activeBlockTestId = null;
-    if (!activeLessonId) {
-      activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b0-t1';
-    }
-  }
-  if (tab === 'quiz' && sameTab) {
+  activeBlockTestId = null;
+  if (tab === 'practice' && sameTab) {
     activeQuizMode = null;
   }
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === tab);
-  });
+  refreshChrome();
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-function setActiveLesson(topicId) {
+function openLesson(topicId) {
+  stopAllAudio();
   const resolved = getTopicById(topicId) ? topicId : 'b0-t1';
+  const topic = getTopicById(resolved);
   activeLessonId = resolved;
   activeBlockTestId = null;
-  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
-  const topic = getTopicById(resolved);
+  mode = 'lesson';
   if (topic) {
-    activeBlockId = topic.blockId;
     state.lastBlockId = topic.blockId;
     state.lastTopicId = topic.id;
+    expandedLearnBlockId = topic.blockId;
     saveState(state);
   }
+  refreshChrome();
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-function setActiveBlockTest(blockId) {
+function openBlockTest(blockId) {
+  stopAllAudio();
   activeBlockTestId = blockId;
-  if (blockId) activeBlockId = blockId;
-  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
+  mode = 'block-test';
+  expandedLearnBlockId = blockId;
+  refreshChrome();
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-function setActiveQuizMode(mode) {
-  activeQuizMode = mode;
-  if (topBarEl) topBarEl.classList.remove('top-bar-hidden');
+function exitLesson() {
+  stopAllAudio();
+  activeBlockTestId = null;
+  mode = 'tabs';
+  currentTab = 'learn';
+  refreshChrome();
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-function openTopicFromAnywhere(topicId) {
-  currentTab = 'path';
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === 'path');
-  });
-  setActiveLesson(topicId);
+function openPracticeMode(quizMode) {
+  stopAllAudio();
+  mode = 'tabs';
+  currentTab = 'practice';
+  activeQuizMode = quizMode;
+  refreshChrome();
+  renderCurrentView();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+function setActiveQuizMode(quizMode) {
+  stopAllAudio();
+  activeQuizMode = quizMode;
+  renderCurrentView();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+function openOnboarding() {
+  stopAllAudio();
+  mode = 'onboarding';
+  refreshChrome();
+  renderCurrentView();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+function finishOnboarding({ startFirstLesson = false } = {}) {
+  if (startFirstLesson) {
+    openLesson(state.lastTopicId || 'b0-t1');
+  } else {
+    setTab('home');
+  }
 }
 
 function renderCurrentView() {
   const ctx = {
     state,
-    activeBlockId,
     activeLessonId,
     activeBlockTestId,
     activeQuizMode,
+    expandedLearnBlockId,
+    setExpandedLearnBlock: (bid) => { expandedLearnBlockId = bid; },
     setTab,
-    setActiveLesson,
-    setActiveBlockTest,
+    openLesson,
+    openBlockTest,
+    exitLesson,
+    openPracticeMode,
     setActiveQuizMode,
-    openTopicFromAnywhere,
-    openDrawer,
-    closeDrawer,
+    openOnboarding,
+    finishOnboarding,
+    toggleSpeed,
+    applyTheme,
     showToast,
     refreshChrome,
-    deferredInstallPrompt,
     triggerInstall,
     appVersion: APP_VERSION,
     siteUrl: SITE_URL,
     updateAppFromSettings
   };
 
-  if (currentTab === 'path') {
-    renderPathView(mainEl, ctx);
-  } else if (currentTab === 'quiz') {
-    renderQuizView(mainEl, ctx);
-  } else if (currentTab === 'profile') {
-    renderProfileView(mainEl, ctx);
+  if (mode === 'onboarding') {
+    renderOnboardingView(mainEl, ctx);
+    return;
   }
+
+  if (mode === 'lesson' || mode === 'block-test') {
+    renderLessonPlayer(mainEl, ctx);
+    return;
+  }
+
+  if (currentTab === 'home') renderHomeView(mainEl, ctx);
+  else if (currentTab === 'learn') renderLearnView(mainEl, ctx);
+  else if (currentTab === 'practice') renderQuizView(mainEl, ctx);
+  else if (currentTab === 'dictionary') renderDictionaryView(mainEl, ctx);
+  else if (currentTab === 'profile') renderProfileView(mainEl, ctx);
 }
 
-document.querySelectorAll('.nav-item').forEach((btn) => {
+// Навигация и бренд-кнопки
+document.querySelectorAll('[data-tab]').forEach((btn) => {
   btn.addEventListener('click', () => setTab(btn.dataset.tab));
 });
 
-speedBtn.addEventListener('click', () => {
-  state.speed = state.speed < 0.9 ? 1.0 : 0.7;
-  saveState(state);
-  refreshChrome();
-  showToast(state.speed < 0.9 ? 'Скорость озвучки: медленно (0.7×)' : 'Скорость озвучки: обычная (1.0×)');
+document.getElementById('sidebar-brand-btn')?.addEventListener('click', () => setTab('home'));
+document.getElementById('top-brand-btn')?.addEventListener('click', () => setTab('home'));
+speedBtn?.addEventListener('click', toggleSpeed);
+speedSidebarBtn?.addEventListener('click', toggleSpeed);
+
+// Мониторинг сети (офлайн / онлайн)
+function syncOnlineStatus() {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  offlineBanner?.classList.toggle('hidden', !offline);
+  offlineIndicator?.classList.toggle('hidden', !offline);
+}
+
+window.addEventListener('online', () => {
+  syncOnlineStatus();
+  showToast('Соединение восстановлено');
+});
+window.addEventListener('offline', () => {
+  syncOnlineStatus();
+  showToast('Вы перешли в офлайн-режим');
 });
 
+// Установка PWA
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  installBanner.classList.remove('hidden');
+  installBanner?.classList.remove('hidden');
 });
 
 async function triggerInstall() {
@@ -316,16 +319,13 @@ async function triggerInstall() {
   deferredInstallPrompt.prompt();
   await deferredInstallPrompt.userChoice;
   deferredInstallPrompt = null;
-  installBanner.classList.add('hidden');
+  installBanner?.classList.add('hidden');
 }
 
-if (installBtn) {
-  installBtn.addEventListener('click', triggerInstall);
-}
-if (installCloseBtn) {
-  installCloseBtn.addEventListener('click', () => installBanner.classList.add('hidden'));
-}
+installBtn?.addEventListener('click', triggerInstall);
+installCloseBtn?.addEventListener('click', () => installBanner?.classList.add('hidden'));
 
+// Обновление сайта прямо из настроек
 async function updateAppFromSettings(onStatus) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     showToast('Нет подключения к интернету для обновления');
@@ -339,9 +339,7 @@ async function updateAppFromSettings(onStatus) {
       const reg = await navigator.serviceWorker.getRegistration('./');
       if (reg) {
         await reg.update().catch(() => {});
-        if (reg.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-        }
+        if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
       }
     }
 
@@ -361,16 +359,10 @@ async function updateAppFromSettings(onStatus) {
     }
 
     await fetch(`./sw.js?v=${Date.now()}`, { cache: 'no-store' }).catch(() => {});
-
     if (onStatus) onStatus('Применяем свежую версию...');
-    try {
-      sessionStorage.setItem('hanlu_just_updated', '1');
-    } catch (_) {}
+    try { sessionStorage.setItem('hanlu_just_updated', '1'); } catch (_) {}
 
-    setTimeout(() => {
-      window.location.reload();
-    }, 350);
-
+    setTimeout(() => window.location.reload(), 350);
     return { ok: true };
   } catch (_) {
     if (onStatus) onStatus('Не удалось проверить обновление. Попробуйте ещё раз.');
@@ -398,5 +390,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+applyTheme(state.theme);
+syncOnlineStatus();
 refreshChrome();
 renderCurrentView();

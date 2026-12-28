@@ -5,19 +5,11 @@ import {
   RANDOM_SYLLABLE_BANK,
   READING_PROGRESSIVE_DRILLS
 } from '../data/block0.js';
-import { speakChinese, playSyllable } from '../audio.js';
 import { icon } from '../icons.js';
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+import { escapeHtml, triggerSpeakWithFeedback } from '../ui.js';
 
 // Тренажёр 4: Интерактивный конструктор слогов (Инициаль + Финаль → Pinyin + правило + аудио)
-export function mountSyllableBuilder(container, { getSpeed = () => 1.0 } = {}) {
+export function mountSyllableBuilder(container, { getSpeed = () => 1.0, showToast = null } = {}) {
   let selInit = 'j';
   let selFinal = 'ü';
 
@@ -93,7 +85,7 @@ export function mountSyllableBuilder(container, { getSpeed = () => 1.0 } = {}) {
         selInit = b.dataset.sbi;
         draw();
         const c = VALID_COMBINATIONS[`${selInit}|${selFinal}`];
-        if (c?.syll) playSyllable(c.syll, getSpeed());
+        if (c?.syll) triggerSpeakWithFeedback(null, c.syll, { speed: getSpeed(), isSyllable: true, showToast });
       });
     });
 
@@ -102,13 +94,13 @@ export function mountSyllableBuilder(container, { getSpeed = () => 1.0 } = {}) {
         selFinal = b.dataset.sbf;
         draw();
         const c = VALID_COMBINATIONS[`${selInit}|${selFinal}`];
-        if (c?.syll) playSyllable(c.syll, getSpeed());
+        if (c?.syll) triggerSpeakWithFeedback(null, c.syll, { speed: getSpeed(), isSyllable: true, showToast });
       });
     });
 
     const playBtn = container.querySelector('#sb-play-built');
     if (playBtn && combo?.syll) {
-      playBtn.addEventListener('click', () => playSyllable(combo.syll, getSpeed()));
+      playBtn.addEventListener('click', () => triggerSpeakWithFeedback(playBtn, combo.syll, { speed: getSpeed(), isSyllable: true, showToast }));
     }
   }
 
@@ -116,7 +108,7 @@ export function mountSyllableBuilder(container, { getSpeed = () => 1.0 } = {}) {
 }
 
 // Тренажёр 6: Чтение случайно сгенерированных слогов
-export function mountRandomSyllables(container, { getSpeed = () => 1.0 } = {}) {
+export function mountRandomSyllables(container, { getSpeed = () => 1.0, showToast = null } = {}) {
   let currentIdx = 0;
   let hintOpen = false;
 
@@ -134,14 +126,14 @@ export function mountRandomSyllables(container, { getSpeed = () => 1.0 } = {}) {
     const item = RANDOM_SYLLABLE_BANK[currentIdx];
     container.innerHTML = `
       <div class="stack">
-        <div class="card-soft stack-sm" style="text-align:center; padding:22px 14px">
+        <div class="word-focus-center">
           <div class="small muted">Сначала прочитайте этот слог вслух сами, затем проверьте аудио:</div>
-          <div style="font-size:38px; font-weight:700; letter-spacing:0.01em; margin:6px 0">${escapeHtml(item.py)}</div>
-          <div class="row" style="justify-content:center; gap:8px">
+          <div style="font-size:2.4rem; font-weight:700; letter-spacing:0.01em; margin:0.35rem 0">${escapeHtml(item.py)}</div>
+          <div class="row" style="justify-content:center; gap:0.5rem">
             <button type="button" class="btn btn-primary btn-sm" id="rs-play">${icon('volume', 15)} Проверить звучание</button>
             <button type="button" class="btn btn-outline btn-sm" id="rs-slow">${icon('slow', 14)} 0.7×</button>
           </div>
-          ${hintOpen ? `<div class="small" style="margin-top:8px"><strong>Разбор:</strong> ${escapeHtml(item.hint)}</div>` : ''}
+          ${hintOpen ? `<div class="small" style="margin-top:0.5rem"><strong>Разбор:</strong> ${escapeHtml(item.hint)}</div>` : ''}
         </div>
         <div class="grid-2">
           <button type="button" class="btn btn-outline btn-sm" id="rs-toggle-hint">${hintOpen ? 'Скрыть подсказку' : 'Показать разбор'}</button>
@@ -150,8 +142,8 @@ export function mountRandomSyllables(container, { getSpeed = () => 1.0 } = {}) {
       </div>
     `;
 
-    container.querySelector('#rs-play').addEventListener('click', () => playSyllable(item.syll, getSpeed()));
-    container.querySelector('#rs-slow').addEventListener('click', () => playSyllable(item.syll, 0.7));
+    container.querySelector('#rs-play').addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, item.syll, { speed: getSpeed(), isSyllable: true, showToast }));
+    container.querySelector('#rs-slow').addEventListener('click', (e) => triggerSpeakWithFeedback(e.currentTarget, item.syll, { speed: 0.7, isSyllable: true, showToast }));
     container.querySelector('#rs-toggle-hint').addEventListener('click', () => {
       hintOpen = !hintOpen;
       draw();
@@ -163,14 +155,14 @@ export function mountRandomSyllables(container, { getSpeed = () => 1.0 } = {}) {
 }
 
 // Тренажёр 7: Постепенное чтение — слова и короткие предложения
-export function mountReadingDrills(container, { getSpeed = () => 1.0 } = {}) {
+export function mountReadingDrills(container, { getSpeed = () => 1.0, showToast = null } = {}) {
   let hideTranslation = false;
 
   function draw() {
     container.innerHTML = `
       <div class="stack">
-        <div class="row-between">
-          <span class="small muted">Читайте сначала с опорой, потом скрывайте подсказку перевода.</span>
+        <div class="row-between wrap">
+          <span class="small muted">Читайте сначала с опорой, потом скрывайте перевод.</span>
           <button type="button" class="btn btn-outline btn-sm" id="rd-toggle-ru">
             ${hideTranslation ? `${icon('eyeOff', 14)} Показать перевод` : `${icon('eye', 14)} Скрыть перевод`}
           </button>
@@ -179,12 +171,12 @@ export function mountReadingDrills(container, { getSpeed = () => 1.0 } = {}) {
           <div class="stack-sm">
             <strong class="small">${escapeHtml(lvl.level)}</strong>
             ${lvl.items.map((item, ii) => `
-              <div class="card-soft row-between" style="gap:10px">
-                <div style="min-width:0">
-                  <div style="font-size:17px; font-weight:700">${escapeHtml(item.py)}</div>
-                  <div class="small muted">${escapeHtml(item.hanzi)} ${hideTranslation ? '' : `— ${escapeHtml(item.ru)}`}</div>
+              <div class="card-soft row-between" style="gap:0.75rem">
+                <div style="min-inline-size:0">
+                  <div style="font-size:1.05rem; font-weight:700">${escapeHtml(item.py)}</div>
+                  <div class="small muted"><span lang="zh-Hans">${escapeHtml(item.hanzi)}</span> ${hideTranslation ? '' : `— ${escapeHtml(item.ru)}`}</div>
                 </div>
-                <button type="button" class="btn btn-outline btn-sm" data-rd-li="${li}" data-rd-ii="${ii}" aria-label="Слушать">${icon('volume', 14)}</button>
+                <button type="button" class="icon-btn icon-btn-outline" data-rd-li="${li}" data-rd-ii="${ii}" aria-label="Слушать">${icon('volume', 15)}</button>
               </div>
             `).join('')}
           </div>
@@ -199,7 +191,7 @@ export function mountReadingDrills(container, { getSpeed = () => 1.0 } = {}) {
     container.querySelectorAll('[data-rd-li]').forEach((b) => {
       b.addEventListener('click', () => {
         const it = READING_PROGRESSIVE_DRILLS[Number(b.dataset.rdLi)]?.items[Number(b.dataset.rdIi)];
-        if (it) speakChinese(it.hanzi, { speed: getSpeed(), pinyinHint: it.py });
+        if (it) triggerSpeakWithFeedback(b, it.hanzi, { speed: getSpeed(), pinyinHint: it.py, showToast });
       });
     });
   }

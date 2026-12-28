@@ -1,13 +1,13 @@
 {
   "name": "汉路 · Китайский с нуля",
   "short_name": "汉路",
-  "description": "Мобильный тренажёр китайского языка с нуля: пиньинь (汉语拼音方案), шкала тонов Чжао, пары тонов, прописи, HSK 1 и личная тетрадь.",
+  "description": "Современная образовательная платформа для изучения китайского языка с нуля: 9 блоков, 74 пошаговых урока, живая озвучка, тоны, иероглифы, словарь и умное повторение.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#FFFFFF",
-  "theme_color": "#FFFFFF",
+  "orientation": "any",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
   "lang": "ru",
   "icons": [
     {

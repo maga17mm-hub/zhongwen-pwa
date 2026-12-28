@@ -1,9 +1,10 @@
 import { CHAO_TONES } from '../data/curriculum.js';
-import { getToneContourPoints, playSyllable } from '../audio.js';
+import { getToneContourPoints } from '../audio.js';
 import { icon } from '../icons.js';
+import { triggerSpeakWithFeedback } from '../ui.js';
 
 // Визуализация шкалы Чжао [1..5] + детектор основного тона голоса (F0 автокорреляция)
-export function createPitchLab(container, { onTonePracticed } = {}) {
+export function createPitchLab(container, { onTonePracticed, showToast = null } = {}) {
   let selectedTone = 1;
   let userPoints = []; // [{ t: 0..1, level: 1..5 }]
   let isRecording = false;
@@ -65,12 +66,22 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
   }
 
   function drawChart() {
-    const w = canvas.width;
-    const h = canvas.height;
-    const padL = 30;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(260, Math.round(rect.width || 420));
+    const cssH = 172;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const w = cssW;
+    const h = cssH;
+    const padL = 32;
     const padR = 16;
-    const padT = 16;
-    const padB = 18;
+    const padT = 30;
+    const padB = 16;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
 
@@ -79,53 +90,54 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
     const levelToY = (lvl) => padT + ((5 - lvl) / 4) * plotH;
 
     // Сетка 5 уровней Чжао
-    ctx.font = '11px sans-serif';
+    ctx.font = '600 11px Inter, -apple-system, sans-serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     for (let lvl = 1; lvl <= 5; lvl++) {
       const y = levelToY(lvl);
-      ctx.strokeStyle = lvl === 3 ? '#D6CFC2' : '#EAE4D8';
+      ctx.strokeStyle = lvl === 3 ? '#D6CFC2' : '#EBE6DC';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(w - padR, y);
       ctx.stroke();
 
-      ctx.fillStyle = '#78716C';
-      ctx.fillText(String(lvl), padL - 8, y);
+      ctx.fillStyle = '#6F6A62';
+      ctx.fillText(String(lvl), padL - 10, y);
     }
 
     // Эталонная кривая тона
     const toneMeta = CHAO_TONES.find((x) => x.tone === selectedTone) || CHAO_TONES[0];
     const pts = getToneContourPoints(selectedTone);
     ctx.strokeStyle = toneMeta.color;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4.5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
     if (pts.length === 2) {
-      ctx.moveTo(padL + 12, levelToY(pts[0]));
-      ctx.lineTo(w - padR - 12, levelToY(pts[1]));
+      ctx.moveTo(padL + 10, levelToY(pts[0]));
+      ctx.lineTo(w - padR - 10, levelToY(pts[1]));
     } else {
-      ctx.moveTo(padL + 12, levelToY(pts[0]));
-      ctx.quadraticCurveTo(padL + plotW * 0.5, levelToY(pts[1] - 0.3), w - padR - 12, levelToY(pts[2]));
+      ctx.moveTo(padL + 10, levelToY(pts[0]));
+      ctx.quadraticCurveTo(padL + plotW * 0.5, levelToY(pts[1] - 0.3), w - padR - 10, levelToY(pts[2]));
     }
     ctx.stroke();
 
-    // Подпись эталона
+    // Подпись эталона строго выше линии уровня 5 (без наложения)
     ctx.fillStyle = toneMeta.color;
     ctx.textAlign = 'left';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(`Эталон [${toneMeta.chao}]`, padL + 10, 10);
+    ctx.textBaseline = 'top';
+    ctx.font = '700 12px Inter, -apple-system, sans-serif';
+    ctx.fillText(`Эталон [${toneMeta.chao}]`, padL + 8, 6);
 
     // Кривая пользователя (если есть)
     if (userPoints.length > 1) {
-      ctx.strokeStyle = '#1C1917';
+      ctx.strokeStyle = '#181716';
       ctx.lineWidth = 3;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
       userPoints.forEach((pt, i) => {
-        const x = padL + 12 + pt.t * (plotW - 24);
+        const x = padL + 10 + pt.t * (plotW - 20);
         const y = levelToY(pt.level);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
@@ -285,12 +297,12 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
     renderInfo();
     drawChart();
     const ex = toneSyllableMap[selectedTone] || toneSyllableMap[1];
-    playSyllable(ex.key, 1.0);
+    triggerSpeakWithFeedback(btn, ex.key, { speed: 1.0, isSyllable: true, showToast });
   });
 
   playBtn.addEventListener('click', () => {
     const ex = toneSyllableMap[selectedTone] || toneSyllableMap[1];
-    playSyllable(ex.key, 1.0);
+    triggerSpeakWithFeedback(playBtn, ex.key, { speed: 1.0, isSyllable: true, showToast });
   });
 
   micBtn.addEventListener('click', () => {
@@ -303,6 +315,12 @@ export function createPitchLab(container, { onTonePracticed } = {}) {
 
   renderInfo();
   drawChart();
+  requestAnimationFrame(drawChart);
+  const onResize = () => drawChart();
+  window.addEventListener('resize', onResize);
 
-  return () => stopMic();
+  return () => {
+    stopMic();
+    window.removeEventListener('resize', onResize);
+  };
 }
