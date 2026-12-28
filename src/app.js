@@ -1,19 +1,18 @@
-import { loadState, saveState, getDueSrsWords, getProgramStats } from './storage.js';
-import { BLOCKS, TOPICS, getTopicById, getTopicsForBlock } from './data/curriculum.js';
+import { loadState, saveState } from './storage.js';
+import { BLOCKS, getTopicById } from './data/curriculum.js';
 import { renderPathView } from './components/lessonView.js';
 import { renderQuizView } from './components/quizView.js';
-import { renderNotebookView } from './components/notebookView.js';
 import { renderProfileView } from './components/profileView.js';
 import { icon } from './icons.js';
 
-const APP_VERSION = '2.10';
+const APP_VERSION = '3.0';
 const SITE_URL = 'https://maga17mm-hub.github.io/zhongwen-pwa/';
 
 let state = loadState();
 let currentTab = 'path';
-let activeBlockId = null;
-let activeLessonId = null; // active topicId
-let activeBlockTestId = null; // active blockId for Final Block Test
+let activeBlockId = state.lastBlockId || 'block-1';
+let activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b1-t1';
+let activeBlockTestId = null;
 let activeQuizMode = null;
 let deferredInstallPrompt = null;
 let expandedDrawerBlockId = null;
@@ -21,7 +20,6 @@ let expandedDrawerBlockId = null;
 const mainEl = document.getElementById('main-content');
 const speedBtn = document.getElementById('btn-speed-toggle');
 const speedBadge = document.getElementById('speed-badge');
-const srsBadgeEl = document.getElementById('srs-due-badge');
 const installBanner = document.getElementById('install-banner');
 const installBtn = document.getElementById('btn-install-pwa');
 const installCloseBtn = document.getElementById('btn-dismiss-install');
@@ -32,7 +30,6 @@ const drawerCloseBtn = document.getElementById('btn-close-drawer');
 const drawerBackdrop = document.getElementById('drawer-backdrop');
 const drawerEl = document.getElementById('blocks-drawer');
 const drawerTreeEl = document.getElementById('drawer-tree');
-const drawerProgressLabel = document.getElementById('drawer-progress-label');
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -54,81 +51,56 @@ function refreshChrome() {
   if (speedBadge) {
     speedBadge.textContent = `${state.speed < 0.9 ? '0.7×' : '1.0×'}`;
   }
-  const due = getDueSrsWords(state).length;
-  if (srsBadgeEl) {
-    if (due > 0) {
-      srsBadgeEl.textContent = due > 99 ? '99+' : String(due);
-      srsBadgeEl.classList.remove('hidden');
-    } else {
-      srsBadgeEl.classList.add('hidden');
-    }
-  }
 }
 
 function renderDrawerTree() {
   if (!drawerTreeEl) return;
-  const stats = getProgramStats(state, BLOCKS, TOPICS);
-  const completedSet = new Set(state.completedTopics || []);
-  const strict = Boolean(state.settings?.strictProgression);
 
-  if (drawerProgressLabel) {
-    drawerProgressLabel.textContent = `${stats.completedTopicsCount}/${stats.totalTopics} тем · ${stats.programPct}%`;
-  }
+  drawerTreeEl.innerHTML = `
+    <div class="stack-sm">
+      ${BLOCKS.map((block) => {
+        const isExpanded = expandedDrawerBlockId === block.id;
+        return `
+          <div class="drawer-block-item ${isExpanded ? 'expanded' : ''}">
+            <button type="button" class="drawer-block-trigger" data-drawer-block="${block.id}" aria-expanded="${isExpanded ? 'true' : 'false'}">
+              <div class="drawer-block-meta">
+                <span class="drawer-block-kicker">Блок ${block.number}</span>
+                <strong class="drawer-block-title">${escapeHtml(block.title)}</strong>
+              </div>
+              <span class="drawer-chevron">${icon('chevronDown', 16)}</span>
+            </button>
 
-  drawerTreeEl.innerHTML = BLOCKS.map((block) => {
-    const bp = stats.blockProgress.find((b) => b.blockId === block.id) || {
-      completedCount: 0,
-      totalTopics: 0,
-      pct: 0
-    };
-    const isExpanded = expandedDrawerBlockId === block.id;
-
-    return `
-      <div class="drawer-block-item ${isExpanded ? 'expanded' : ''}">
-        <button type="button" class="drawer-block-trigger" data-drawer-block="${block.id}" aria-expanded="${isExpanded ? 'true' : 'false'}">
-          <div class="stack-sm" style="gap:2px; min-width:0; flex:1">
-            <div class="row" style="gap:6px">
-              <span class="block-num-badge" style="min-width:58px; font-size:10px">БЛОК ${block.number}</span>
-              <span class="small muted">${bp.completedCount}/${bp.totalTopics} тем</span>
-            </div>
-            <strong style="font-size:13px; line-height:1.3">${escapeHtml(block.title)}</strong>
-          </div>
-          <span class="drawer-chevron">${icon('chevronDown', 16)}</span>
-        </button>
-
-        <div class="drawer-sublist">
-          ${block.sections.map((section) => {
-            const secTopics = section.topicIds.map((tid) => getTopicById(tid)).filter(Boolean);
-            return `
-              <div class="drawer-section-label">${escapeHtml(section.title)}</div>
-              ${secTopics.map((topic) => {
-                const idx = TOPICS.findIndex((t) => t.id === topic.id);
-                const prevTopic = idx > 0 ? TOPICS[idx - 1] : null;
-                const isDone = completedSet.has(topic.id);
-                const isActive = activeLessonId === topic.id;
-                const isLocked = strict && !isDone && prevTopic && !completedSet.has(prevTopic.id);
-
+            <div class="drawer-sublist">
+              ${block.sections.map((section) => {
+                const secTopics = section.topicIds.map((tid) => getTopicById(tid)).filter(Boolean);
                 return `
-                  <button type="button" class="drawer-topic-btn ${isActive ? 'active' : ''}" data-drawer-topic="${topic.id}" data-locked="${isLocked ? '1' : '0'}" ${isLocked ? 'style="opacity:0.55"' : ''}>
-                    <span style="min-width:0; overflow:hidden; text-overflow:ellipsis">
-                      <b>${escapeHtml(topic.number)}</b> ${escapeHtml(topic.title)}
-                    </span>
-                    <span style="flex-shrink:0; color:${isDone ? 'var(--jade)' : 'var(--ink-muted)'}">
-                      ${isLocked ? icon('lock', 12) : isDone ? icon('check', 13) : ''}
-                    </span>
-                  </button>
+                  <div class="drawer-section-label">${escapeHtml(section.title)}</div>
+                  ${secTopics.map((topic) => {
+                    const isActive = activeLessonId === topic.id && currentTab === 'path' && !activeBlockTestId;
+                    return `
+                      <button type="button" class="drawer-topic-btn ${isActive ? 'active' : ''}" data-drawer-topic="${topic.id}">
+                        <span><b>${escapeHtml(topic.number)}</b> ${escapeHtml(topic.title)}</span>
+                      </button>
+                    `;
+                  }).join('')}
                 `;
               }).join('')}
-            `;
-          }).join('')}
-          <div class="grid-2" style="margin-top:6px">
-            <button type="button" class="btn btn-outline btn-sm" data-drawer-open-block="${block.id}">Весь блок ${block.number}</button>
-            <button type="button" class="btn btn-primary btn-sm" data-drawer-final="${block.id}">Итоговый тест</button>
+              <button type="button" class="btn btn-outline btn-sm" style="margin-top:6px" data-drawer-final="${block.id}">
+                Итоговая проверка блока ${block.number}
+              </button>
+            </div>
           </div>
-        </div>
+        `;
+      }).join('')}
+    </div>
+
+    <div class="stack-sm" style="margin-top:8px; padding-top:10px; border-top:1px solid var(--border)">
+      <div class="grid-2">
+        <button type="button" class="btn btn-outline btn-sm" id="drawer-go-quiz">${icon('target', 14)} Тренажёры</button>
+        <button type="button" class="btn btn-outline btn-sm" id="drawer-go-settings">${icon('sliders', 14)} Настройки</button>
       </div>
-    `;
-  }).join('');
+    </div>
+  `;
 
   drawerTreeEl.querySelectorAll('[data-drawer-block]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -140,21 +112,9 @@ function renderDrawerTree() {
 
   drawerTreeEl.querySelectorAll('[data-drawer-topic]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (btn.dataset.locked === '1') {
-        showToast('Включён строгий порядок: сначала завершите тест предыдущей темы');
-        return;
-      }
       const tid = btn.dataset.drawerTopic;
       closeDrawer();
       openTopicFromAnywhere(tid);
-    });
-  });
-
-  drawerTreeEl.querySelectorAll('[data-drawer-open-block]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const bid = btn.dataset.drawerOpenBlock;
-      closeDrawer();
-      openBlockAndScroll(bid);
     });
   });
 
@@ -168,6 +128,16 @@ function renderDrawerTree() {
       });
       setActiveBlockTest(bid);
     });
+  });
+
+  drawerTreeEl.querySelector('#drawer-go-quiz').addEventListener('click', () => {
+    closeDrawer();
+    setTab('quiz');
+  });
+
+  drawerTreeEl.querySelector('#drawer-go-settings').addEventListener('click', () => {
+    closeDrawer();
+    setTab('profile');
   });
 }
 
@@ -203,10 +173,11 @@ document.addEventListener('keydown', (e) => {
 function setTab(tab) {
   const sameTab = currentTab === tab;
   currentTab = tab;
-  if (tab === 'path' && sameTab) {
-    activeLessonId = null;
+  if (tab === 'path') {
     activeBlockTestId = null;
-    activeBlockId = null;
+    if (!activeLessonId) {
+      activeLessonId = getTopicById(state.lastTopicId) ? state.lastTopicId : 'b1-t1';
+    }
   }
   if (tab === 'quiz' && sameTab) {
     activeQuizMode = null;
@@ -218,29 +189,16 @@ function setTab(tab) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-function setActiveBlock(blockId) {
-  activeBlockId = blockId;
-  activeLessonId = null;
-  activeBlockTestId = null;
-  if (blockId) {
-    state.lastBlockId = blockId;
-    saveState(state);
-  }
-  renderCurrentView();
-  window.scrollTo({ top: 0, behavior: 'auto' });
-}
-
 function setActiveLesson(topicId) {
-  activeLessonId = topicId;
+  const resolved = getTopicById(topicId) ? topicId : 'b1-t1';
+  activeLessonId = resolved;
   activeBlockTestId = null;
-  if (topicId) {
-    const topic = getTopicById(topicId);
-    if (topic) {
-      activeBlockId = topic.blockId;
-      state.lastBlockId = topic.blockId;
-      state.lastTopicId = topic.id;
-      saveState(state);
-    }
+  const topic = getTopicById(resolved);
+  if (topic) {
+    activeBlockId = topic.blockId;
+    state.lastBlockId = topic.blockId;
+    state.lastTopicId = topic.id;
+    saveState(state);
   }
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -248,7 +206,6 @@ function setActiveLesson(topicId) {
 
 function setActiveBlockTest(blockId) {
   activeBlockTestId = blockId;
-  activeLessonId = null;
   if (blockId) activeBlockId = blockId;
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -256,18 +213,6 @@ function setActiveBlockTest(blockId) {
 
 function setActiveQuizMode(mode) {
   activeQuizMode = mode;
-  renderCurrentView();
-  window.scrollTo({ top: 0, behavior: 'auto' });
-}
-
-function openBlockAndScroll(blockId) {
-  currentTab = 'path';
-  activeBlockId = blockId;
-  activeLessonId = null;
-  activeBlockTestId = null;
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === 'path');
-  });
   renderCurrentView();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
@@ -280,12 +225,6 @@ function openTopicFromAnywhere(topicId) {
   setActiveLesson(topicId);
 }
 
-function setState(newState) {
-  state = newState;
-  refreshChrome();
-  renderCurrentView();
-}
-
 function renderCurrentView() {
   const ctx = {
     state,
@@ -294,15 +233,12 @@ function renderCurrentView() {
     activeBlockTestId,
     activeQuizMode,
     setTab,
-    setActiveBlock,
     setActiveLesson,
     setActiveBlockTest,
     setActiveQuizMode,
-    openBlockAndScroll,
     openTopicFromAnywhere,
     openDrawer,
     closeDrawer,
-    setState,
     showToast,
     refreshChrome,
     deferredInstallPrompt,
@@ -316,8 +252,6 @@ function renderCurrentView() {
     renderPathView(mainEl, ctx);
   } else if (currentTab === 'quiz') {
     renderQuizView(mainEl, ctx);
-  } else if (currentTab === 'notebook') {
-    renderNotebookView(mainEl, ctx);
   } else if (currentTab === 'profile') {
     renderProfileView(mainEl, ctx);
   }

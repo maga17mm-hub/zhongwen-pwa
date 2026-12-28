@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zhongwen-pwa-v11';
+const CACHE_NAME = 'zhongwen-pwa-v13';
 const ASSETS = [
   './',
   './index.html',
@@ -20,7 +20,6 @@ const ASSETS = [
   './src/data/syllabKeys.js',
   './src/components/lessonView.js',
   './src/components/quizView.js',
-  './src/components/notebookView.js',
   './src/components/profileView.js',
   './src/components/hanziPad.js',
   './src/components/pitchLab.js',
