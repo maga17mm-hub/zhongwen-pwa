@@ -44,6 +44,7 @@ export function createInitialState(overrides = {}) {
     studyLog: {}, // { 'YYYY-MM-DD': { minutes, words, lessons, exercises } }
     srs: {}, // { [char]: { reps, interval, ease, nextReview, mastery, lastReviewed, addedAt, favorite, sourceTopicId } }
     customWords: [],
+    vocabPacks: [], // [{ id, name, words: [char, ...], createdAt }]
     studiedHanzi: [],
     quizStats: { answered: 0, correct: 0 },
     ...overrides
@@ -118,6 +119,16 @@ function normalizeState(parsed) {
     studyLog: parsed.studyLog && typeof parsed.studyLog === 'object' ? parsed.studyLog : {},
     srs: parsed.srs && typeof parsed.srs === 'object' ? parsed.srs : {},
     customWords: Array.isArray(parsed.customWords) ? parsed.customWords : [],
+    vocabPacks: Array.isArray(parsed.vocabPacks)
+      ? parsed.vocabPacks
+          .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            words: Array.isArray(p.words) ? [...new Set(p.words.filter(Boolean))] : [],
+            createdAt: Number(p.createdAt) || Date.now()
+          }))
+      : [],
     studiedHanzi: Array.isArray(parsed.studiedHanzi) ? [...new Set(parsed.studiedHanzi)] : [],
     quizStats: {
       answered: Number(parsed.quizStats?.answered) || 0,
@@ -534,4 +545,55 @@ export function getAchievements(state) {
       unlocked: progress.completedCount >= 15
     }
   ];
+}
+
+// --- ТЕМАТИЧЕСКИЕ ПАКИ СЛОВ В СЛОВАРЕ ---
+
+export function createVocabPack(state, rawName) {
+  const name = String(rawName || '').trim();
+  if (!name) return null;
+  if (!Array.isArray(state.vocabPacks)) state.vocabPacks = [];
+  const exists = state.vocabPacks.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (exists) return { duplicate: true, pack: exists };
+  const pack = {
+    id: `pack-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    words: [],
+    createdAt: Date.now()
+  };
+  state.vocabPacks.unshift(pack);
+  saveState(state);
+  return { duplicate: false, pack };
+}
+
+export function deleteVocabPack(state, packId) {
+  if (!Array.isArray(state.vocabPacks)) return;
+  state.vocabPacks = state.vocabPacks.filter((p) => p.id !== packId);
+  saveState(state);
+}
+
+export function addWordToPack(state, packId, char) {
+  if (!packId || !char || !Array.isArray(state.vocabPacks)) return false;
+  const pack = state.vocabPacks.find((p) => p.id === packId);
+  if (!pack) return false;
+  if (!Array.isArray(pack.words)) pack.words = [];
+  if (!pack.words.includes(char)) {
+    pack.words.unshift(char);
+    saveState(state);
+  }
+  return true;
+}
+
+export function removeWordFromPack(state, packId, char) {
+  if (!packId || !char || !Array.isArray(state.vocabPacks)) return false;
+  const pack = state.vocabPacks.find((p) => p.id === packId);
+  if (!pack || !Array.isArray(pack.words)) return false;
+  pack.words = pack.words.filter((c) => c !== char);
+  saveState(state);
+  return true;
+}
+
+export function getWordPacksForChar(state, char) {
+  if (!char || !Array.isArray(state.vocabPacks)) return [];
+  return state.vocabPacks.filter((p) => Array.isArray(p.words) && p.words.includes(char));
 }

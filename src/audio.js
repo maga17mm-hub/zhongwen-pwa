@@ -355,8 +355,8 @@ function decomposeCjkGreedy(clean) {
       i += 1;
     }
   }
-  // Принимаем разбиение, только если удалось покрыть почти всю фразу
-  if (clean.length > 0 && matchedChars / clean.length >= 0.75) {
+  // Принимаем разбиение только при полном покрытии фразы (без пропуска иероглифов)
+  if (clean.length > 0 && matchedChars === clean.length) {
     return seq;
   }
   return [];
@@ -421,21 +421,43 @@ export function resolveTokens(input) {
   const exactWhole = lookupCleanCjkKey(strippedWhole) || lookupCleanCjkKey(cleanWhole);
   if (exactWhole) return exactWhole;
 
-  // Разделяем диалоговые пары и альтернативы (/, —, –, vs, +, →, =)
-  const parts = raw.split(/\s*(?:\/|\bvs\b|\+|→|=|—|–|\|)\s*/).filter(Boolean);
+  // Разделяем диалоговые пары и альтернативы (/, —, –, vs, +, →, =) вне скобок
+  const partsSource = strippedWhole || raw;
+  const parts = partsSource.split(/\s*(?:\/|\bvs\b|\+|→|=|—|–|\|)\s*/).filter(Boolean);
   if (parts.length > 1) {
     const all = [];
     for (let idx = 0; idx < parts.length; idx++) {
       const sub = resolveSegment(parts[idx]);
-      if (sub.length > 0) {
-        if (all.length > 0) all.push('pause:240');
-        all.push(...sub);
-      }
+      if (sub.length === 0) return [];
+      if (all.length > 0) all.push('pause:240');
+      all.push(...sub);
     }
     if (all.length > 0) return all;
   }
 
   return resolveSegment(raw);
+}
+
+function splitGluedPinyin(token, allowToneFallback = false) {
+  const s = String(token || '').trim().toLowerCase();
+  if (!s) return [];
+  const out = [];
+  let i = 0;
+  while (i < s.length) {
+    let matched = false;
+    for (let len = Math.min(7, s.length - i); len >= 1; len--) {
+      const chunk = s.slice(i, i + len);
+      const key = normalizePinyinToKey(chunk, { allowToneFallback });
+      if (key && SYLLAB_SET.has(key)) {
+        out.push(`syll:${key}`);
+        i += len;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) return [];
+  }
+  return out;
 }
 
 function resolvePinyinPhraseTokens(pyStr, allowToneFallback = false) {
@@ -448,8 +470,13 @@ function resolvePinyinPhraseTokens(pyStr, allowToneFallback = false) {
   const keys = [];
   for (const part of parts) {
     const key = normalizePinyinToKey(part, { allowToneFallback });
-    if (!key || !SYLLAB_SET.has(key)) return [];
-    keys.push(`syll:${key}`);
+    if (key && SYLLAB_SET.has(key)) {
+      keys.push(`syll:${key}`);
+    } else {
+      const glued = splitGluedPinyin(part, allowToneFallback);
+      if (glued.length === 0) return [];
+      keys.push(...glued);
+    }
   }
   return keys;
 }
@@ -629,8 +656,12 @@ function playSequenceHtmlAudio(keys, speed, mySerial) {
 
       audio.onended = () => next();
       audio.onerror = () => {
-        if (!settled) finish(false);
-        else next();
+        if (!settled) {
+          if (mySerial === playSerial) notifyAudioState(false, null);
+          finish(false);
+        } else {
+          next();
+        }
       };
       audio.src = url;
       audio.volume = 1.0;

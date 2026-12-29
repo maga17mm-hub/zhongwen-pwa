@@ -2363,6 +2363,61 @@
     min-inline-size: 0;
   }
 
+  .pack-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+  }
+
+  @media (min-width: 640px) {
+    .pack-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .pack-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.85rem 0.95rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .pack-card:hover {
+    border-color: var(--border-strong);
+  }
+
+  .pack-open-btn {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    border: none;
+    background: transparent;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    text-align: start;
+    color: var(--ink);
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .pack-assign-select {
+    min-block-size: 34px;
+    padding: 0.25rem 0.55rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 0.78rem;
+    max-inline-size: 165px;
+  }
+
   .star-btn {
     min-inline-size: 36px;
     min-block-size: 36px;
