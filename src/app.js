@@ -18,7 +18,7 @@ import { renderQuizView } from './components/quizView.js';
 import { renderDictionaryView } from './components/dictionaryView.js';
 import { renderProfileView } from './components/profileView.js';
 
-const APP_VERSION = '5.1';
+const APP_VERSION = '5.2';
 const SITE_URL = 'https://maga17mm-hub.github.io/zhongwen-pwa/';
 
 let state = loadState();

@@ -5,6 +5,30 @@ import { getCourseProgress, getRecommendedTopic } from '../storage.js';
 import { icon } from '../icons.js';
 import { escapeHtml, pluralizeRu } from '../ui.js';
 
+const YOUTUBE_VIDEO_RESOURCES = [
+  {
+    num: '1',
+    badge: 'Старт',
+    title: 'Как учить китайский и с чего начинать',
+    meta: 'Видео-разбор для полного старта с нуля · YouTube',
+    url: 'https://www.youtube.com/watch?v=Tf0v1MSg8rk'
+  },
+  {
+    num: '2',
+    badge: 'Плейлист',
+    title: 'Китайский язык для начинающих',
+    meta: 'Полный учебный плейлист на YouTube',
+    url: 'https://www.youtube.com/playlist?list=PLQkmpub-bPbJMAqFrUZ3FqMuZhQEcPY6K'
+  },
+  {
+    num: '3',
+    badge: 'Темы и реплики',
+    title: 'Серия уроков: реплики и разные темы',
+    meta: 'Разговорные реплики и тематические видеоуроки · YouTube',
+    url: 'https://www.youtube.com/watch?v=tX55r_Xw8n4&list=PLMAGlpHoMm6k'
+  }
+];
+
 const LEVEL_GROUPS = [
   {
     id: 'lvl-0',
@@ -72,6 +96,32 @@ export function renderLearnView(root, ctx) {
             </div>
           </div>
         </header>
+
+        <!-- Отдельный блок со ссылками на видеоуроки (альтернатива для тех, кому удобнее учиться по видео) -->
+        <section class="level-group" aria-label="Видеоуроки на YouTube">
+          <article class="card stack-sm" style="padding:var(--space-4)">
+            <div class="row-between wrap" style="gap:0.4rem">
+              <div class="stack-sm" style="gap:0.15rem">
+                <span class="eyebrow">Альтернативный формат</span>
+                <h2 class="card-title">Видеоуроки на YouTube</h2>
+              </div>
+              <span class="tag">${YOUTUBE_VIDEO_RESOURCES.length} видео-подборки</span>
+            </div>
+            <p class="small muted">Если вам удобнее или понятнее изучать язык по видео — начните с первого ролика и переходите к плейлистам:</p>
+            <div class="stack-sm" style="margin-top:0.25rem">
+              ${YOUTUBE_VIDEO_RESOURCES.map((item) => `
+                <a class="lesson-row ${item.num === '1' ? 'is-current' : ''}" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit; box-sizing:border-box">
+                  <span class="lesson-status-dot" aria-hidden="true">${icon('play', 14)}</span>
+                  <span class="lesson-row-info">
+                    <span class="lesson-row-title">${escapeHtml(item.num)}. ${escapeHtml(item.title)}</span>
+                    <span class="lesson-row-meta">${escapeHtml(item.badge)} · ${escapeHtml(item.meta)}</span>
+                  </span>
+                  <span class="muted" aria-hidden="true">${icon('arrowRight', 15)}</span>
+                </a>
+              `).join('')}
+            </div>
+          </article>
+        </section>
 
         <!-- Уровни и модули -->
         ${LEVEL_GROUPS.map((lvl) => {
